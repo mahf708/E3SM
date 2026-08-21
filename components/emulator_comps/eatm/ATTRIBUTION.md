@@ -59,22 +59,42 @@ small residual.
 the ocean from -57.29 to **+86.72**; the surface diagnostics alone take it to
 **-183.31**. Both are worse in magnitude than the baseline they correct.
 
-## 3. Verdict per commit
+## 3. Verdict per edit
 
-| commit | verdict |
-|---|---|
-| `ab05b3f0ff` make the emulator swappable, fix surface diagnostics | **-126.02 W/m2**, and the channel table every later commit builds on. Required. |
-| `2387f1e511` complete the merged surface temperature | prerequisite; a no-op until `67d71a2a09` supplies a nonzero land fraction |
-| `67d71a2a09` reconstruct the land fraction | **+144.01 W/m2**. The dominant fix. |
-| `5fdb75e813` SOLIN window mean, clock, interval-mean fluxes, output validation | correctness; about -1 W/m2 on this metric (`REVIEW.md` #49) and a prerequisite for `d5ea94e87f` |
-| `d5ea94e87f` diurnal shortwave | **+12.78 W/m2** (`REVIEW.md` #60) |
-| `88c14c5790` precipitation in kg/m2/s | inert for ACE2 (no frozen-precip channel); a 1000x error for SamudrACE |
-| `7470599244` near-surface export | inert for ACE2 (no `Tat2m`); matters for SamudrACE |
-| `54d3a751d2` refuse a non-finite initial condition | inert here; the ACE2 IC has no non-finite values |
-| `72d5167b23` count clamped cells | arithmetically identical refactor |
-| `c2d76a5095`, `4228330c67` logging | log volume only |
-| `00160fbb31` surface budget report, RNG seed | diagnostic; the seed cannot change a deterministic network |
-| `ea4a4f1fc1` latitude-band report | **proven** inert: `ctrl` at HEAD is bit-identical to an archived run made before it |
+Complete leave-one-out from HEAD: one namelist switch reverted at a time,
+everything else at its default. Ordered by size.
+
+| edit | commit | worth, W/m2 |
+|---|---|---|
+| land-fraction reconstruction | `67d71a2a09` + `2387f1e511` | **+149.91** |
+| surface diagnostics `Sa_z` / `Sa_shum` / `Faxa_swnet` | `ab05b3f0ff` | **-120.21** |
+| interval-mean flux handling | `5fdb75e813` | **-42.44** |
+| SOLIN window mean | `5fdb75e813` | **+13.77** |
+| diurnal shortwave | `d5ea94e87f` | **+12.78** |
+| startup clock alignment | `5fdb75e813` | +0.88 |
+| saturation cap on exported humidity | `5fdb75e813` | +0.06 |
+
+Seven commits are inert in this configuration, established from the code and in
+one case proven: `88c14c5790` (frozen-precipitation units — ACE2 has no such
+channel; a 1000x error for SamudrACE), `7470599244` (near-surface export — ACE2
+has no `Tat2m`, so it falls back automatically; matters for SamudrACE),
+`54d3a751d2` (non-finite IC guard — the ACE2 IC has none), `72d5167b23`
+(arithmetically identical refactor), `c2d76a5095` and `4228330c67` (log volume),
+and `00160fbb31` (diagnostic report plus an RNG seed that cannot change a
+deterministic network). `ea4a4f1fc1` is **proven** inert: `ctrl` at HEAD is
+bit-identical to an archived run made before it existed.
+
+**The parts of the forcing set do not sum.** Turning
+{SOLIN window, interval-mean fluxes, diurnal shortwave, clock, cap} on together
+is worth +12.11 W/m2; the marginals above sum to -14.95. The 27 W/m2 gap is
+interaction through the diurnal rescaler — both the window mean and the
+interval-mean handling change what `ace_solin_now` divides by. **So the forcing
+set is a second cherry-picking trap**, alongside the land/surface pair: any
+subset of the three large members leaves the shortwave interface worse than
+taking all three or none.
+
+Only the clock alignment (+0.88) and the humidity cap (+0.06) are correctness
+fixes with no bias consequence.
 
 ## 4. What to check in a longer run
 
