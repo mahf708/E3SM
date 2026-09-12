@@ -24,6 +24,9 @@ void Emulator::initialize() {
     throw std::runtime_error("Emulator already initialized");
   }
   init_impl();
+  // The coupler reads the component's exports before its first run, so the
+  // initial state has to be in the buffer when initialization returns.
+  push_exports();
   m_initialized = true;
 }
 
@@ -31,8 +34,84 @@ void Emulator::run(int dt) {
   if (!m_initialized) {
     throw std::runtime_error("Emulator::run() called before initialize()");
   }
+  pull_imports();
   run_impl(dt);
+  push_exports();
   m_step_count++;
+}
+
+void Emulator::set_coupler_field_lists(std::string_view import_fields,
+                                       std::string_view export_fields) {
+  m_import_list = fields::FieldList::parse(import_fields);
+  m_export_list = fields::FieldList::parse(export_fields);
+  m_have_field_lists = true;
+}
+
+void Emulator::setup_coupling(const CouplingDesc &cpl) {
+  if (!m_have_field_lists) {
+    throw std::logic_error(
+        "Emulator '" + m_name +
+        "': setup_coupling() before set_coupler_field_lists(). The field "
+        "names are what the buffers are bound by.");
+  }
+  if (cpl.field_size < 0 || cpl.num_imports < 0 || cpl.num_exports < 0) {
+    throw std::invalid_argument("Emulator '" + m_name +
+                                "': negative size in the coupling descriptor.");
+  }
+  if (cpl.field_size != get_num_local_cols()) {
+    throw std::invalid_argument(
+        "Emulator '" + m_name + "': the coupler's attribute vectors have " +
+        std::to_string(cpl.field_size) + " points, but this rank owns " +
+        std::to_string(get_num_local_cols()) +
+        " columns. The gsMap and the component disagree about the "
+        "decomposition.");
+  }
+
+  // Check both lists against their vectors before building anything.
+  const auto npoints = static_cast<std::size_t>(cpl.field_size);
+  fields::AttrVectView(cpl.import_data, m_import_list,
+                       static_cast<std::size_t>(cpl.num_imports), npoints);
+  fields::AttrVectView(cpl.export_data, m_export_list,
+                       static_cast<std::size_t>(cpl.num_exports), npoints);
+
+  const auto wanted = coupling_fields();
+  fields::FieldSet imports(npoints);
+  fields::FieldSet exports(npoints);
+  for (const auto &spec : wanted.imports) {
+    imports.add(spec.name);
+  }
+  for (const auto &spec : wanted.exports) {
+    exports.add(spec.name);
+  }
+
+  m_cpl = cpl;
+  m_imports = std::move(imports);
+  m_exports = std::move(exports);
+  m_import_binding.emplace(fields::CouplerBinding::Direction::Import,
+                           m_imports, wanted.imports, m_import_list);
+  m_export_binding.emplace(fields::CouplerBinding::Direction::Export,
+                           m_exports, wanted.exports, m_export_list);
+}
+
+void Emulator::pull_imports() {
+  if (!m_import_binding) {
+    return;
+  }
+  const fields::AttrVectView view(
+      m_cpl.import_data, m_import_list,
+      static_cast<std::size_t>(m_cpl.num_imports),
+      static_cast<std::size_t>(m_cpl.field_size));
+  m_import_binding->pull(view);
+}
+
+void Emulator::push_exports() {
+  if (!m_export_binding) {
+    return;
+  }
+  fields::AttrVectView view(m_cpl.export_data, m_export_list,
+                            static_cast<std::size_t>(m_cpl.num_exports),
+                            static_cast<std::size_t>(m_cpl.field_size));
+  m_export_binding->push(view);
 }
 
 void Emulator::finalize() {

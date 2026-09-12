@@ -8,9 +8,16 @@
 
 #include <mpi.h>
 
+#include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "coupler_binding.hpp"
 #include "emulator_c_api.hpp"
+#include "field_list.hpp"
+#include "field_set.hpp"
 
 namespace emulator {
 
@@ -60,11 +67,55 @@ public:
   int step_count() const { return m_step_count; }
   void print_info(std::ostream& os) const;
 
-  // New virtuals for grid / coupling
   virtual void set_grid_data(const EmulatorGridDesc& grid) = 0;
-  virtual void setup_coupling(const CouplingDesc& cpl) = 0;
-  virtual void init_coupling_indices(const std::vector<std::string> &export_fields,
-                                     const std::vector<std::string> &import_fields) = 0;
+
+  // ---------------------------------------------------------------------------
+  // Coupling
+  //
+  // The base class owns the exchange with the coupler; a component only says
+  // which fields it reads and writes (coupling_fields()) and then reads
+  // imports() and writes mutable_exports().  The cap calls, in order:
+  //
+  //   set_coupler_field_lists(x2c, c2x)  the coupler's colon-separated lists
+  //   setup_coupling(cpl)                the attribute vectors' buffers
+  //   initialize()                       init_impl(), then exports pushed
+  //   run(dt)                            imports pulled, run_impl(), exports
+  //                                      pushed
+  //
+  // so a component never touches a coupler buffer, and every name is checked
+  // once, in setup_coupling(), rather than failing (or not) on first use.
+  // ---------------------------------------------------------------------------
+
+  /// What a component reads from and writes to the coupler.
+  struct CouplingFields {
+    std::vector<fields::FieldSpec> imports;
+    std::vector<fields::FieldSpec> exports;
+  };
+
+  /// The coupler's field lists, import (x2c) first.
+  void set_coupler_field_lists(std::string_view import_fields,
+                               std::string_view export_fields);
+
+  /**
+   * @brief Bind the coupler's attribute vectors to this component's fields.
+   *
+   * Needs set_coupler_field_lists() and set_grid_data() first.  Throws if a
+   * list disagrees with its vector's field count, if the vectors' length is
+   * not this rank's column count, or if coupling_fields() asks for a field
+   * the coupler does not carry.
+   */
+  void setup_coupling(const CouplingDesc& cpl);
+
+  bool is_coupled() const { return m_import_binding.has_value(); }
+  /// Import fields, current as of the last pull (the start of run()).
+  const fields::FieldSet &imports() const { return m_imports; }
+  const fields::FieldSet &exports() const { return m_exports; }
+  const fields::CouplerBinding *import_binding() const {
+    return m_import_binding ? &*m_import_binding : nullptr;
+  }
+  const fields::CouplerBinding *export_binding() const {
+    return m_export_binding ? &*m_export_binding : nullptr;
+  }
 
 
   // Optionally: virtual accessors if Fortran needs them
@@ -77,6 +128,13 @@ public:
   virtual void get_cols_area(double* area) const = 0;
 
 protected:
+  /// The fields this component exchanges; none by default.
+  virtual CouplingFields coupling_fields() const { return {}; }
+
+  /// Export fields, writable: pushed to the coupler after init_impl() and
+  /// after every run_impl().  (Imports are read through imports().)
+  fields::FieldSet &mutable_exports() { return m_exports; }
+
   // Virtual methods for derived classes
   virtual void init_impl() = 0;
   virtual void run_impl(int dt) = 0;
@@ -94,6 +152,19 @@ protected:
 
   bool m_initialized = false;
   int m_step_count = 0;
+
+private:
+  void pull_imports();
+  void push_exports();
+
+  fields::FieldList m_import_list;
+  fields::FieldList m_export_list;
+  bool m_have_field_lists = false;
+  CouplingDesc m_cpl{};
+  fields::FieldSet m_imports;
+  fields::FieldSet m_exports;
+  std::optional<fields::CouplerBinding> m_import_binding;
+  std::optional<fields::CouplerBinding> m_export_binding;
 };
 
 } // namespace emulator

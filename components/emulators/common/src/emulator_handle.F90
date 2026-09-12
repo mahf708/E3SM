@@ -26,6 +26,7 @@ module emulator_handle_mod
      procedure :: run
      !! setters
      procedure :: set_grid_data
+     procedure :: init_coupling_indices
      procedure :: setup_coupling
 
      !! getters

@@ -97,6 +97,10 @@ program test_emulator_factory
         end if
 
         call emulators(i)%set_grid_data(grid)
+        ! One field each way, matching num_imports and num_exports above:
+        ! the buffers are bound by these names.
+        call emulators(i)%init_coupling_indices( &
+             "Sa_z"//c_null_char, "Sx_t"//c_null_char)
         call emulators(i)%setup_coupling(cpl)
 
         !----------------------------------------

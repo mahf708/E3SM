@@ -104,24 +104,6 @@ void EmulatorAtm::set_grid_data(const EmulatorGridDesc& grid) {
   m_area.assign(grid.area, grid.area + grid.num_local_cols);
 }
 
-void EmulatorAtm::init_coupling_indices(
-    const std::vector<std::string> &export_fields,
-    const std::vector<std::string> &import_fields) {
-  // TODO: Parse colon-separated MCT field lists and populate
-  // m_coupling_idx with index positions.
-  // FIXME: don't we already have num_exports and num_imports, from the length of the field lists?
-  (void)export_fields;
-  (void)import_fields;
-}
-
-void EmulatorAtm::setup_coupling(const CouplingDesc& cpl) {
-  m_import_data = cpl.import_data;
-  m_export_data = cpl.export_data;
-  m_num_imports = cpl.num_imports;
-  m_num_exports = cpl.num_exports;
-  (void)cpl.field_size;
-}
-
 void EmulatorAtm::get_local_col_gids(int *gids) const {
   std::memcpy(gids, m_col_gids.data(),
               m_col_gids.size() * sizeof(int));
@@ -156,22 +138,19 @@ void EmulatorAtm::init_impl() {
 void EmulatorAtm::run_impl(int dt) {
   (void)dt;
 
-  // 1. Import fields from coupler
-  import_coupling_fields();
+  // Imports were pulled from the coupler before this call, and exports are
+  // pushed after it returns (Emulator::run).
 
-  // 2. Prepare AI model inputs
+  // 1. Prepare AI model inputs
   prepare_inputs();
 
-  // 3. TODO: Run AI inference
+  // 2. TODO: Run AI inference
   // run_inference(m_fields.net_inputs, m_fields.net_outputs);
 
-  // 4. Process AI outputs
+  // 3. Process AI outputs
   process_outputs();
 
-  // 5. TODO: Diagnostic output
-
-  // 6. Export fields to coupler
-  export_coupling_fields();
+  // 4. TODO: Diagnostic output
 }
 
 void EmulatorAtm::final_impl() {
@@ -184,16 +163,8 @@ void EmulatorAtm::final_impl() {
 }
 
 // =========================================================================
-// Coupling helpers
+// Inference helpers
 // =========================================================================
-
-void EmulatorAtm::import_coupling_fields() {
-  // TODO: Transfer coupler import data → internal fields
-}
-
-void EmulatorAtm::export_coupling_fields() {
-  // TODO: Transfer internal fields → coupler export data
-}
 
 void EmulatorAtm::prepare_inputs() {
   // TODO: Pack field data into m_fields.net_inputs tensor

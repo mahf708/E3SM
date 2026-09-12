@@ -34,8 +34,8 @@ namespace emulator {
  * 1. Constructor creates EmulatorAtm with ATM_COMP type
  * 2. create_instance() sets MPI, comp_id, parses config for grid dims
  * 3. set_grid_data() sets spatial decomposition (optional override)
- * 4. init_coupling_indices() parses MCT field lists
- * 5. setup_coupling() sets buffer pointers
+ * 4. set_coupler_field_lists() and setup_coupling() (both in Emulator) bind
+ *    the coupler's attribute vectors to this component's fields
  * 6. initialize() loads model and reads initial conditions
  * 7. run() executes time steps (import -> inference -> export)
  * 8. finalize() cleans up resources
@@ -61,17 +61,6 @@ public:
    * @brief Set grid decomposition data from driver.
    */
   void set_grid_data(const EmulatorGridDesc& grid) override;
-
-  /**
-   * @brief Initialize coupling field indices from MCT field lists.
-   */
-  void init_coupling_indices(const std::vector<std::string> &export_fields,
-                             const std::vector<std::string> &import_fields) override;
-
-  /**
-   * @brief Set up coupling buffer pointers from MCT.
-   */
-  void setup_coupling(const CouplingDesc& cpl) override;
 
   // =========================================================================
   // Accessors
@@ -105,13 +94,6 @@ private:
   std::vector<double> m_lon;   ///< Longitude [degrees]
   std::vector<double> m_area;  ///< Cell areas
 
-  // =========================================================================
-  // Coupling
-  // =========================================================================
-  double *m_import_data = nullptr; ///< MCT import buffer pointer
-  double *m_export_data = nullptr; ///< MCT export buffer pointer
-  int m_num_imports = 0;           ///< Number of import fields
-  int m_num_exports = 0;           ///< Number of export fields
 
   // =========================================================================
   // Configuration
@@ -124,8 +106,6 @@ private:
   // =========================================================================
   // Helper methods
   // =========================================================================
-  void import_coupling_fields();
-  void export_coupling_fields();
   void prepare_inputs();
   void process_outputs();
 };
