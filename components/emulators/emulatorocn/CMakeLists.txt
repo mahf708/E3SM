@@ -10,6 +10,7 @@ set(EMULATOROCN_CXX_SOURCES
   src/ocean_state_source.cpp
   src/samudra_channels.cpp
   src/ocn_factory.cpp
+  src/ocn_f2c.cpp
 )
 
 set(EMULATOROCN_CXX_HEADERS
@@ -28,9 +29,20 @@ if(EMULATOR_ENABLE_NETCDF)
   list(APPEND EMULATOROCN_CXX_HEADERS src/netcdf_state_source.hpp)
 endif()
 
-# set(EMULATOROCN_F90_SOURCES
-#   src/ocn_comp_mct.F90
-# )
+# The Fortran MCT cap.  Non-standalone only: the standalone project declares
+# CXX alone, and none of this is reachable without a coupler.  Order matters
+# for the module dependencies, but CMake's Fortran scanner works it out --
+# ocn_comp_mct uses both of the others.
+#
+# ocn_f2c.cpp is in the CXX list above rather than here on purpose: it is
+# plain C++ with no Fortran in it, so the standalone build compiles it too
+# and a signature mistake in it is caught by the ten-second loop instead of
+# by a full E3SM link.
+set(EMULATOROCN_F90_SOURCES
+  src/ocn_cpl_indices.F90
+  src/ocn_f2c.F90
+  src/ocn_comp_mct.F90
+)
 
 if(STANDALONE_MODE)
   add_library(emulatorocn ${EMULATOROCN_CXX_SOURCES})
@@ -39,6 +51,19 @@ else()
 
   find_package(CsmShare REQUIRED)
   target_link_libraries(emulatorocn PUBLIC csm_share)
+
+  # ocn_comp_mct.F90 reads the SCRIP mesh with serial netCDF-Fortran (one
+  # small file, once, on a component that is serial anyway -- see the header
+  # of that file).  csm_share brings in spio but not netcdf.mod or
+  # libnetcdff, so ask for them explicitly; FindNETCDF is beside
+  # FindCsmShare in components/cmake/modules and puts the Fortran include
+  # directory on the target.
+  #
+  # Note this is independent of EMULATOR_ENABLE_NETCDF, which is about the
+  # C++ initial-condition reader and defaults OFF.  The cap needs netCDF in
+  # a coupled build whatever that option says.
+  find_package(NETCDF REQUIRED)
+  target_link_libraries(emulatorocn PUBLIC netcdf)
 
   set_target_properties(emulatorocn PROPERTIES
     Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
