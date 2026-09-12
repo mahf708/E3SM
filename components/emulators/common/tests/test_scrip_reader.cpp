@@ -2,6 +2,7 @@
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
 
+#include "grid_field_reader.hpp"
 #include "scrip_reader.hpp"
 
 #include <netcdf.h>
@@ -194,6 +195,49 @@ TEST_CASE("The Gaussian grid ACE and Samudra run on", "[scrip][real]") {
   const auto dom = Domain::full(g, d);
   REQUIRE(dom.size() == 16200);
   REQUIRE(dom.lat.back() == g.lat.back());
+}
+
+TEST_CASE("Grid fields are read as written, with unusable values counted",
+          "[grid_fields]") {
+  const auto path = (std::filesystem::temp_directory_path() /
+                     ("emulator_fields_" + std::to_string(::getpid()) + ".nc"))
+                        .string();
+  Cleanup cleanup{path};
+  {
+    int ncid = 0, dlat = 0, dlon = 0, dt = 0;
+    ok(nc_create(path.c_str(), NC_CLOBBER, &ncid));
+    ok(nc_def_dim(ncid, "time", 1, &dt));
+    ok(nc_def_dim(ncid, "lat", 2, &dlat));
+    ok(nc_def_dim(ncid, "lon", 3, &dlon));
+    int dims2[2] = {dlat, dlon};
+    int dims3[3] = {dt, dlat, dlon};
+    int v_ts = 0, v_ice = 0, v_ps = 0;
+    ok(nc_def_var(ncid, "TS", NC_FLOAT, 2, dims2, &v_ts));
+    ok(nc_def_var(ncid, "ICEFRAC", NC_FLOAT, 2, dims2, &v_ice));
+    ok(nc_def_var(ncid, "PS", NC_DOUBLE, 3, dims3, &v_ps));
+    const float fill = 9.96921e36f;
+    ok(nc_put_att_float(ncid, v_ice, "_FillValue", NC_FLOAT, 1, &fill));
+    ok(nc_enddef(ncid));
+    const float ts[6] = {270, 271, 272, 280, 281, 282};
+    const float ice[6] = {1, NAN, 0.5f, fill, 0, 0};
+    const double ps[6] = {1e5, 1e5, 1e5, 9.9e4, 9.9e4, 9.9e4};
+    ok(nc_put_var_float(ncid, v_ts, ts));
+    ok(nc_put_var_float(ncid, v_ice, ice));
+    ok(nc_put_var_double(ncid, v_ps, ps));
+    ok(nc_close(ncid));
+  }
+
+  const auto fields = read_grid_fields(path, {"TS", "ICEFRAC", "PS"}, 2, 3);
+  REQUIRE(fields[0].values[4] == 281.0); // row 1, column 1
+  REQUIRE(fields[0].unusable() == 0);
+  REQUIRE(fields[1].non_finite == 1);
+  REQUIRE(fields[1].fill_like == 1);
+  REQUIRE(fields[2].values[5] == 9.9e4); // a leading time of 1 is accepted
+
+  REQUIRE_THROWS_WITH(read_grid_fields(path, {"PHIS"}, 2, 3),
+                      Catch::Contains("no variable 'PHIS'"));
+  REQUIRE_THROWS_WITH(read_grid_fields(path, {"TS"}, 3, 2),
+                      Catch::Contains("'TS' is 2 x 3; expected 3 x 2"));
 }
 
 } // namespace test
