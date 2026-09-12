@@ -62,6 +62,11 @@ add_executable(test_long_step test_long_step.cpp)
 target_link_libraries(test_long_step PRIVATE emulator_common Catch2)
 add_test(NAME long_step_tests COMMAND test_long_step)
 
+# Test for NetworkStepper: a toy network across ranks
+add_executable(test_network_stepper test_network_stepper.cpp)
+target_link_libraries(test_network_stepper PRIVATE emulator_common Catch2)
+emulator_add_mpi_test(network_stepper_tests test_network_stepper)
+
 # Test for FpeGuard, which every ML backend wraps its model calls in
 add_executable(test_fpe_guard test_fpe_guard.cpp)
 target_link_libraries(test_fpe_guard PRIVATE emulator_common Catch2)
