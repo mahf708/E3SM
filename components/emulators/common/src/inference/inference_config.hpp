@@ -23,7 +23,7 @@ namespace inference {
  * emulator can grow settings without touching this file.
  */
 struct InferenceConfig {
-  /// @brief Which backend to build: "stub" or "python".
+  /// @brief Which backend to build: "stub", "python" or "libtorch".
   std::string backend = "stub";
 
   /// @brief Path to the model / checkpoint, handed to the backend verbatim.

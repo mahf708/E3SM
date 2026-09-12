@@ -5,6 +5,12 @@ add_subdirectory(coupler_api)
 set(EMULATOR_COMMON_CXX_SOURCES
   emulator.cpp
   emulator_c_api.cpp
+  channels/channel_table.cpp
+  channels/channel_registry.cpp
+  coupling/emulator_clock.cpp
+  coupling/flux_accumulator.cpp
+  coupling/state_interpolator.cpp
+  coupling/mask_set.cpp
   inference/tensor.cpp
   inference/inference_config.cpp
   inference/inference_context.cpp
@@ -17,6 +23,12 @@ if(EMULATOR_ENABLE_PYTHON)
   list(APPEND EMULATOR_COMMON_CXX_SOURCES
     inference/python_interpreter.cpp
     inference/python_inference_backend.cpp
+  )
+endif()
+
+if(EMULATOR_ENABLE_LIBTORCH)
+  list(APPEND EMULATOR_COMMON_CXX_SOURCES
+    inference/libtorch_inference_backend.cpp
   )
 endif()
 
@@ -45,6 +57,8 @@ target_include_directories(emulator_common PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/inference
+  ${CMAKE_CURRENT_SOURCE_DIR}/channels
+  ${CMAKE_CURRENT_SOURCE_DIR}/coupling
 )
 
 target_include_directories(emulator_common PUBLIC
@@ -68,4 +82,12 @@ if(EMULATOR_ENABLE_PYTHON)
   # PYTHONPATH.  Anything the user names in `inference.python_path` still wins.
   target_compile_definitions(emulator_common PRIVATE
     EMULATOR_PYTHON_PACKAGE_DIR="${EMULATOR_PYTHON_PACKAGE_DIR}")
+endif()
+
+if(EMULATOR_ENABLE_LIBTORCH)
+  target_compile_definitions(emulator_common PUBLIC EMULATOR_ENABLE_LIBTORCH)
+  # PUBLIC because TORCH_LIBRARIES carries the ABI flag libtorch was built
+  # with (-D_GLIBCXX_USE_CXX11_ABI) on its interface, and every translation
+  # unit that ends up in the same binary has to agree with it.
+  target_link_libraries(emulator_common PUBLIC "${TORCH_LIBRARIES}")
 endif()
