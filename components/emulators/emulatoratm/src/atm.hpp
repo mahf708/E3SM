@@ -12,11 +12,17 @@
 
 #include "emulator.hpp"
 #include "emulator_c_api.hpp"
+#include "horizontal_grid.hpp"
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace emulator {
+
+namespace atm {
+class AceAtmosphere;
+}
 
 /**
  * @brief Atmosphere emulator component.
@@ -53,11 +59,20 @@ public:
    * @brief Set MPI communicator, component ID and run settings, and read
    *        atm_in.
    *
-   * atm_in is `key: value` lines.  `grid_file` names a SCRIP file, read and
-   * split over the communicator's ranks.  `nx` / `ny` without a `grid_file`
-   * are refused: dimensions with no coordinates are how this component used
-   * to report latitude 0 on every cell, which the coupler's grid check
-   * rejects.
+   * atm_in is `key: value` lines:
+   *
+   *  - `grid_file`   SCRIP file, read and split over the ranks.  `nx`/`ny`
+   *                  without one are refused: dimensions with no coordinates
+   *                  put every column at latitude 0.
+   *  - `emulator`    ACE layout name (ACE2-EAMv3, SamudrACE-E3SMv3).  Without
+   *                  it the component exchanges nothing and runs no model.
+   *  - `model_path`, `ic_file`   traced checkpoint and initial condition
+   *  - `device` (cuda), `dtype` (float32), `jit_optimize` (false), `seed`
+   *  - `coupler_dt`  seconds; the component refuses any other dt
+   *  - `surface_layer`  near_surface or lowest_level; defaults to
+   *                  near_surface when the layout has the 2 m / 10 m channels
+   *  - `orbit_eccen`, `orbit_obliq`, `orbit_mvelp`  orbital elements
+   *                  (degrees), until the cap passes the driver's own
    */
   void create_instance(int comm, int comp_id,
                        const std::string &input_file,
@@ -66,6 +81,8 @@ public:
 
 
 protected:
+  CouplingFields coupling_fields() const override;
+
   // Virtual methods from Emulator base
   void init_impl() override;
   void run_impl(int dt) override;
@@ -80,12 +97,14 @@ private:
   std::string m_input_file;    ///< Path to atm_in config file
   std::string m_log_file;      ///< Path to log file
   int m_run_type = 0;          ///< Run type (startup/continue/branch)
+  std::map<std::string, std::string> m_settings; ///< atm_in, parsed
+  grid::HorizontalGrid m_grid;
+  grid::Decomposition m_decomp;
 
-  // =========================================================================
-  // Helper methods
-  // =========================================================================
-  void prepare_inputs();
-  void process_outputs();
+  /// The emulated atmosphere, once initialized; null without `emulator`.
+  std::shared_ptr<atm::AceAtmosphere> m_ace;
+
+  std::string setting(const std::string &key, const std::string &fallback) const;
 };
 
 } // namespace emulator

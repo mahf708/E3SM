@@ -33,3 +33,8 @@ emulator_add_mpi_test(ace_real_model_tests test_ace_real_model)
 add_executable(test_ace_atmosphere_real test_ace_atmosphere_real.cpp)
 target_link_libraries(test_ace_atmosphere_real PRIVATE emulatoratm Catch2)
 emulator_add_mpi_test(ace_atmosphere_real_tests test_ace_atmosphere_real)
+
+# EmulatorAtm with the real checkpoint, through MCT-laid-out buffers.
+add_executable(test_emulator_atm_real test_emulator_atm_real.cpp)
+target_link_libraries(test_emulator_atm_real PRIVATE emulatoratm Catch2)
+emulator_add_mpi_test(emulator_atm_real_tests test_emulator_atm_real)

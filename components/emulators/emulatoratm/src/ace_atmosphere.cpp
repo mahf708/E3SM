@@ -179,6 +179,14 @@ void AceAtmosphere::run(coupling::ModelTime now,
   compute_exports(now, step.fraction, exports);
 }
 
+void AceAtmosphere::initial_exports(coupling::ModelTime start,
+                                    fields::FieldSet &exports) {
+  if (!m_started) {
+    throw std::logic_error("AceAtmosphere::initial_exports before initialize.");
+  }
+  compute_exports(start, 0.0, exports);
+}
+
 void AceAtmosphere::compute_exports(coupling::ModelTime now, double fraction,
                                     fields::FieldSet &exports) {
   const auto &l = m_config.layout;

@@ -78,6 +78,9 @@ public:
   void initialize(coupling::ModelTime start,
                   const std::vector<grid::GridField> &initial_condition);
 
+  /// The exports at the start time, for the coupler before the first run.
+  void initial_exports(coupling::ModelTime start, fields::FieldSet &exports);
+
   /**
    * @param imports the ace_import_names() fields on this rank's cells
    * @param exports receives the ace_export_names() fields
