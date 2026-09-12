@@ -6,6 +6,7 @@ set(EMULATOR_COMMON_CXX_SOURCES
   emulator.cpp
   emulator_c_api.cpp
   inference/tensor.cpp
+  inference/fpe_guard.cpp
   inference/inference_config.cpp
   inference/inference_context.cpp
   inference/inference_backend.cpp

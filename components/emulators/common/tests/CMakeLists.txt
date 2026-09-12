@@ -29,6 +29,11 @@ add_executable(test_inference_context test_inference_context.cpp)
 target_link_libraries(test_inference_context PRIVATE emulator_common Catch2)
 add_test(NAME inference_context_tests COMMAND test_inference_context)
 
+# Test for FpeGuard, which every ML backend wraps its model calls in
+add_executable(test_fpe_guard test_fpe_guard.cpp)
+target_link_libraries(test_fpe_guard PRIVATE emulator_common Catch2)
+add_test(NAME fpe_guard_tests COMMAND test_fpe_guard)
+
 # Test for the embedded-Python backend
 if(EMULATOR_ENABLE_PYTHON)
   add_executable(test_inference_python_backend test_inference_python_backend.cpp)
