@@ -456,10 +456,12 @@ API and fail identically at the branch point. Everything else passes.
   the ocean in the first, and `EmulatorAtm::init_impl`/`run_impl` are still
   stubs in the second, so both are plumbing tests. They are what the Fortran
   caps needed in order to be compiled inside E3SM at all.
-- **The Fortran MCT shim** (`ocn_comp_mct.F90` + `ocn_f2c`). `emulatoratm` has
-  a template; the C++ side already exposes what it needs
-  (`accumulate_coupler_forcing`, `accumulate_raw_forcing`, `set_model_time`,
-  `surface()`, `save_restart`, `load_restart`).
+- **Running the MCT cap.** It is written and it compiles, and a case gets as
+  far as `ocn_init_mct complete` -- but its import and export loops have never
+  executed, because the coupler rejects the pair before the first step. The
+  sign conventions are reasoned line by line against the Fortran and against
+  `CouplerForcingSource`'s sign table; reasoned to match is not measured to
+  match.
 - **A restart file writer.** The seam and the round trip are tested; nothing
   writes netCDF yet. This is where SCORPIO belongs.
 - **An off switch.** `OceanConfig` has no equivalent of `do_eocn`, so
@@ -475,10 +477,10 @@ API and fail identically at the branch point. Everything else passes.
   and an ice fraction rather than `FSDS`/`FSUS`, and the three knobs to become
   `OceanConfig` fields. Today the values are logged at init so a run at least
   records the choice, which is not the same as being able to change it.
-- **A mesh-file namelist key.** The cap reads `mesh_file` out of `ocn_in`, but
-  `buildnml` does not write it and refuses an unrecognised `user_nl` key, so
-  it has to be appended to `RUNDIR/ocn_in` by hand. One entry in
-  `_COMPONENT_KEYS` plus an `EMULATOROCN_MESH_FILE` xml variable fixes it.
+- **A grid for `emulatoratm`.** Its `init_impl` never populates lat/lon, so
+  the coupler's domain check sees latitude 0.0 from the atmosphere and rejects
+  the pair. This is the one thing standing between the C++ ocean and a run,
+  and it is upstream of the ocean entirely.
 - **EICE**, and the atmosphere's side of the side channel — `emulatoratm` is
   still a skeleton, so `atm_raw` has no producer in the C++ build and falls
   back to `coupler`.
