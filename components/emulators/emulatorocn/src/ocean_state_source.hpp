@@ -38,6 +38,17 @@ public:
    */
   virtual bool read_field(const std::string &name, double *out,
                           std::size_t npts) = 0;
+
+  /**
+   * @brief Non-finite values replaced during the most recent read_field().
+   *
+   * Zero for a source that has none to replace, which is why this is
+   * defaulted rather than pure: only a file-backed source can answer it, and
+   * the consumer holds the base reference.  Worth logging -- a field that is
+   * thirty per cent non-finite is information, and a NaN that survives into
+   * a forward() pass poisons the whole field rather than one cell.
+   */
+  virtual std::size_t last_nonfinite_count() const { return 0; }
 };
 
 /**

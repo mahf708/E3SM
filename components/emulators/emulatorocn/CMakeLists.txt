@@ -19,6 +19,15 @@ set(EMULATOROCN_CXX_HEADERS
   src/ocean_state_source.hpp
 )
 
+# The netCDF initial-condition reader is the one optional source here: with
+# EMULATOR_ENABLE_NETCDF=OFF (the default) it is not compiled, the component
+# still builds, and its tests still run off a MemoryStateSource.  Same shape as
+# the optional inference backends in common/src/CMakeLists.txt.
+if(EMULATOR_ENABLE_NETCDF)
+  list(APPEND EMULATOROCN_CXX_SOURCES src/netcdf_state_source.cpp)
+  list(APPEND EMULATOROCN_CXX_HEADERS src/netcdf_state_source.hpp)
+endif()
+
 # set(EMULATOROCN_F90_SOURCES
 #   src/ocn_comp_mct.F90
 # )
@@ -42,6 +51,13 @@ target_include_directories(emulatorocn PUBLIC
 )
 
 target_link_libraries(emulatorocn PUBLIC emulator_common)
+
+if(EMULATOR_ENABLE_NETCDF)
+  # PUBLIC: a caller that constructs a NetcdfStateSource includes its header,
+  # and the definition is what tells that caller the class was built at all.
+  target_compile_definitions(emulatorocn PUBLIC EMULATOR_ENABLE_NETCDF)
+  target_link_libraries(emulatorocn PUBLIC emulator_netcdf)
+endif()
 
 find_package(MPI REQUIRED COMPONENTS CXX)
 target_link_libraries(emulatorocn PUBLIC MPI::MPI_CXX)

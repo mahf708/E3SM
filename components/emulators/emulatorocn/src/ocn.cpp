@@ -15,6 +15,9 @@
 #include "create_inference_backend.hpp"
 #include "inference_context.hpp"
 #include "samudra_channels.hpp"
+#ifdef EMULATOR_ENABLE_NETCDF
+#include "netcdf_state_source.hpp"
+#endif
 
 namespace emulator {
 
@@ -268,9 +271,23 @@ void EmulatorOcn::init_impl() {
 }
 
 void EmulatorOcn::load_initial_state() {
+  if (!m_state_source && !m_config.ic_file.empty()) {
+    // The production path: open the initial condition named in the namelist.
+    // Injection still wins, which is what the tests use.
+#ifdef EMULATOR_ENABLE_NETCDF
+    m_state_source = std::make_shared<ocn::NetcdfStateSource>(
+        m_config.ic_file, m_nx, m_ny);
+#else
+    throw std::runtime_error(
+        "EmulatorOcn: ic_file is '" + m_config.ic_file +
+        "' but this build has no netCDF reader.  Reconfigure with "
+        "-DEMULATOR_ENABLE_NETCDF=ON, or inject a state source.");
+#endif
+  }
   if (!m_state_source) {
-    throw std::runtime_error("EmulatorOcn: set_state_source() must come "
-                             "before initialize()");
+    throw std::runtime_error("EmulatorOcn: no initial condition -- set "
+                             "ic_file in the namelist, or call "
+                             "set_state_source() before initialize()");
   }
 
   std::vector<double> field(npts(), 0.0);

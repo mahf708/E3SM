@@ -3,3 +3,5 @@ build-fast/
 build-torch/
 build/
 build-py/
+build-nc/
+build-fast2/
