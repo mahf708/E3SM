@@ -35,7 +35,8 @@ cd "${BUILD_DIR}"
 # an up-to-date build directory costs a second and changes nothing else.
 print_status "Configuring CMake..."
 cmake "${SCRIPT_DIR}" -DCMAKE_BUILD_TYPE=Release -DBUILD_EMULATOR_TESTS=ON \
-      -DSTANDALONE_MODE=ON -DEMULATOR_ENABLE_PYTHON=${ENABLE_PYTHON}
+      -DSTANDALONE_MODE=ON -DEMULATOR_ENABLE_PYTHON=${ENABLE_PYTHON} \
+      -DEMULATOR_ENABLE_MOAB=${ENABLE_MOAB}
 
 # Build
 print_status "Building..."

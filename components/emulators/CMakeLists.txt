@@ -147,6 +147,13 @@ if(BUILD_EMULATOR_TESTS)
   enable_testing()
 endif()
 
+# MOAB is how a component publishes its mesh to the coupler.  It is also a
+# long build, and nothing in the inference layer, the channel tables or the
+# coupling accumulators touches it -- so it can be switched off to get a
+# unit-test loop that takes seconds.  A coupled run always has it.
+option(EMULATOR_ENABLE_MOAB "Build against MOAB" ON)
+set(EMULATOR_HAVE_MOAB ${EMULATOR_ENABLE_MOAB})
+
 if (STANDALONE_MODE)
   find_package(MPI COMPONENTS C)
   if (NOT MPI_FOUND)
@@ -155,6 +162,7 @@ if (STANDALONE_MODE)
   link_libraries(MPI::MPI_C)
 
   # Fetch MOAB so we don't have to have it preinstalled
+  if (EMULATOR_ENABLE_MOAB)
   add_library(MOAB STATIC IMPORTED GLOBAL)
   set_target_properties(MOAB PROPERTIES IMPORTED_LOCATION ${PROJECT_BINARY_DIR}/lib/libMOAB.a)
   include(ExternalProject)
@@ -182,6 +190,7 @@ if (STANDALONE_MODE)
 
   include_directories(${PROJECT_BINARY_DIR}/include)
   link_directories(${PROJECT_BINARY_DIR}/lib)
+  endif()
 endif()
 
 # Add subdirectories

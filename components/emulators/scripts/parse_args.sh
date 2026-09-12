@@ -12,6 +12,7 @@ CLEAN_ONLY=false
 BUILD_ONLY=false
 VERBOSE=false
 ENABLE_PYTHON=false
+ENABLE_MOAB=true
 
 parse_test_args() {
     while [[ $# -gt 0 ]]; do
@@ -22,6 +23,10 @@ parse_test_args() {
                 ;;
             --python)
                 ENABLE_PYTHON=true
+                shift
+                ;;
+            --no-moab)
+                ENABLE_MOAB=false
                 shift
                 ;;
             --build-only)
@@ -39,6 +44,7 @@ parse_test_args() {
                 echo "  --clean-only  Remove build directory and exit"
                 echo "  --build-only  Build without running tests"
                 echo "  --python      Build the embedded-Python inference backend"
+                echo "  --no-moab     Skip MOAB (fast loop for the non-mesh parts)"
                 echo "  --verbose     Show verbose test output"
                 echo "  --help        Show this help message"
                 exit 0

@@ -7,7 +7,9 @@
 #include "include/emulator.hpp"
 
 //#include <memory_resource>
+#ifdef EMULATOR_HAVE_MOAB
 #include <moab/iMOAB.h>
+#endif
 
 #include <cmath>
 #include <stdexcept>
@@ -76,6 +78,7 @@ void Emulator::print_info(std::ostream& os) const {
   print_extra_info(os);
 }
 
+#ifdef EMULATOR_HAVE_MOAB
 namespace { // stuff for registering with MOAB
 
 // TODO: replace error checking with e.g. EKAT_REQUIRE (throws exception)
@@ -269,5 +272,15 @@ void Emulator::register_with_moab() {
   // FIXME: uncomment this line when we have this data
   //create_seq_flds_a2x_fields(e);
 }
+#else  // no MOAB in this build
+
+void Emulator::register_with_moab() {
+  // The standalone build can be configured without MOAB so that the parts of
+  // a component that have nothing to do with mesh exchange -- the inference
+  // layer, the channel tables, the coupling accumulators -- can be built and
+  // unit tested in seconds.  A real coupled run always has MOAB.
+}
+
+#endif // EMULATOR_HAVE_MOAB
 
 } // namespace emulator
