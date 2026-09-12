@@ -8,6 +8,7 @@ set(EMULATOR_COMMON_CXX_SOURCES
   fields/field_list.cpp
   fields/field_set.cpp
   fields/mask_set.cpp
+  fields/channel_layout.cpp
   fields/coupler_binding.cpp
   fields/registry_adapter.cpp
   grid/horizontal_grid.cpp
