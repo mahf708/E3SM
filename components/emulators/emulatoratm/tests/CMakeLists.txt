@@ -20,3 +20,9 @@ add_test(NAME ace_surface_inputs_tests COMMAND test_ace_surface_inputs)
 add_executable(test_insolation test_insolation.cpp)
 target_link_libraries(test_insolation PRIVATE emulatoratm Catch2)
 add_test(NAME insolation_tests COMMAND test_insolation)
+
+# The real ACE2 checkpoint, on a GPU, from its real initial condition.  Skips
+# (with a warning) where the files, libtorch, netCDF or CUDA are missing.
+add_executable(test_ace_real_model test_ace_real_model.cpp)
+target_link_libraries(test_ace_real_model PRIVATE emulatoratm Catch2)
+emulator_add_mpi_test(ace_real_model_tests test_ace_real_model)
