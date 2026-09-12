@@ -502,6 +502,37 @@ void EmulatorOcn::advance_emulator() {
   m_raw_forcing->reset();
 }
 
+void EmulatorOcn::save_restart(RestartStore &store) const {
+  if (!m_coupler_forcing || !m_raw_forcing) {
+    throw std::runtime_error("EmulatorOcn: save_restart() before initialize()");
+  }
+  save_clock(store, "eocn_", m_clock);
+  save_interpolator(store, "eocn_state_", m_state);
+  save_accumulator(store, "eocn_acc_", m_coupler_forcing->accumulator());
+  save_accumulator(store, "eocn_raw_", m_raw_forcing->accumulator());
+}
+
+RestartNotes EmulatorOcn::load_restart(RestartStore &store) {
+  if (!m_coupler_forcing || !m_raw_forcing) {
+    throw std::runtime_error("EmulatorOcn: load_restart() before initialize()");
+  }
+  RestartNotes notes;
+  load_clock(store, "eocn_", m_clock, notes);
+  load_interpolator(store, "eocn_state_", m_state, notes);
+  load_accumulator(store, "eocn_acc_", m_coupler_forcing->accumulator(),
+                   RestartTolerance::REQUIRED, notes);
+  // Optional: a restart written before the raw path existed has no such
+  // fields, and an empty accumulator is a self-consistent place to start.
+  load_accumulator(store, "eocn_raw_", m_raw_forcing->accumulator(),
+                   RestartTolerance::OPTIONAL, notes);
+
+  // A restart lands mid-interval, so the coupler needs the surface that
+  // belongs to where the clock now is before the next run() call.
+  m_state.blend(m_clock.fraction(), m_blended.data());
+  m_export->extract(m_blended.data(), m_masks, m_surface);
+  return notes;
+}
+
 void EmulatorOcn::poll_side_channels() {
   if (!m_atm_flux) {
     // Look again: the atmosphere may have been constructed after this ocean.

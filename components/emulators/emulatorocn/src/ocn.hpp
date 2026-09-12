@@ -46,6 +46,7 @@
 #include "ocean_export.hpp"
 #include "ocean_forcing.hpp"
 #include "ocean_state_source.hpp"
+#include "restart_state.hpp"
 #include "side_channel.hpp"
 #include "state_interpolator.hpp"
 
@@ -176,6 +177,26 @@ public:
   const OceanConfig &config() const { return m_config; }
   const EmulatorClock &clock() const { return m_clock; }
   MaskSet &masks() { return m_masks; }
+
+  /**
+   * @brief Write everything that is live between coupler steps.
+   *
+   * Both interpolation brackets, both forcing accumulators with their
+   * sample counts, and the clock including its advance guard.  Not the
+   * masks or the static inputs: those come from the initial condition on
+   * every run, and duplicating them is a way for the two to disagree.
+   */
+  void save_restart(RestartStore &store) const;
+
+  /**
+   * @brief Read it back.
+   * @return the fields that were absent and defaulted, for the caller to log
+   *
+   * The raw-forcing accumulator is optional, because a restart written
+   * before that path existed genuinely does not have it; everything else is
+   * required.
+   */
+  RestartNotes load_restart(RestartStore &store);
 
   /// @brief Emulator advances performed since initialization.
   int inference_count() const { return m_inference_count; }

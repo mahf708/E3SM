@@ -5,6 +5,7 @@
 #include "channel_registry.hpp"
 #include "inference_backend.hpp"
 #include "ocn.hpp"
+#include "restart_state.hpp"
 
 #include <fstream>
 #include <cstdio>
@@ -411,4 +412,85 @@ TEST_CASE("config parsing handles fortran-flavoured values",
   // both want.
   const OceanConfig missing = OceanConfig::from_file("no_such_file_at_all");
   REQUIRE(missing.forcing_source == "atm_raw");
+}
+
+TEST_CASE("a restart reproduces the surface the coupler was seeing",
+          "[component][restart]") {
+  Harness h = build(/*ramp_step=*/10.0);
+  h.ocean->initialize();
+
+  // Run past one emulator boundary and part way into the next interval, so
+  // both brackets differ and the accumulators are partly filled: the state
+  // a restart is most likely to get wrong.
+  for (int step = 0; step < STEPS_PER_INTERVAL; ++step) {
+    push_raw(*h.ocean, 1.0);
+    h.ocean->run(CPL_DT);
+  }
+  h.ocean->set_model_time(10106, 0);
+  for (int step = 0; step < 37; ++step) {
+    push_raw(*h.ocean, 1.0);
+    h.ocean->run(CPL_DT);
+  }
+  const double sst_before = h.ocean->surface().sst[0];
+  const int inferences_before = h.ocean->inference_count();
+
+  emulator::MemoryRestartStore store;
+  h.ocean->save_restart(store);
+
+  // A fresh component, same configuration, same initial condition.
+  Harness g = build(/*ramp_step=*/10.0);
+  g.ocean->initialize();
+  const emulator::RestartNotes notes = g.ocean->load_restart(store);
+  REQUIRE(notes.empty());
+
+  // The surface the coupler reads immediately after the restart, before any
+  // run() call, has to be the one it was reading before.
+  REQUIRE(g.ocean->surface().sst[0] == Approx(sst_before));
+  REQUIRE(g.ocean->clock().elapsed() == 37 * CPL_DT);
+
+  // And the rest of the interval has to unfold the same way: same number of
+  // steps to the next boundary, same blend at every point.
+  g.ocean->set_model_time(10106, 0);
+  for (int step = 37; step < STEPS_PER_INTERVAL; ++step) {
+    push_raw(*g.ocean, 1.0);
+    g.ocean->run(CPL_DT);
+    push_raw(*h.ocean, 1.0);
+    h.ocean->run(CPL_DT);
+    REQUIRE(g.ocean->surface().sst[0] == Approx(h.ocean->surface().sst[0]));
+  }
+  // g's counter starts at zero on the fresh component, so what has to match
+  // is the number of advances *after* the restart point.
+  REQUIRE(g.ocean->inference_count() ==
+          h.ocean->inference_count() - inferences_before);
+}
+
+TEST_CASE("a restart from before the raw path starts it empty",
+          "[component][restart]") {
+  Harness h = build();
+  h.ocean->initialize();
+  push_coupler(*h.ocean, 1.0);
+  h.ocean->run(CPL_DT);
+
+  emulator::MemoryRestartStore store;
+  h.ocean->save_restart(store);
+  // What an older restart file looks like.
+  for (const auto &name : forcing_channel_names()) {
+    store.erase("eocn_raw_" + name);
+  }
+  store.erase("eocn_raw_samples");
+
+  Harness g = build();
+  g.ocean->initialize();
+  const emulator::RestartNotes notes = g.ocean->load_restart(store);
+  // Noted, not fatal: eleven names, the ten channels plus the sample count.
+  REQUIRE(notes.size() == 11);
+  REQUIRE(g.ocean->clock().elapsed() == CPL_DT);
+}
+
+TEST_CASE("restart before initialize is refused", "[component][restart]") {
+  EmulatorOcn o;
+  o.create_instance(0, 2, "", "", 0, 10101, 0);
+  emulator::MemoryRestartStore store;
+  REQUIRE_THROWS_AS(o.save_restart(store), std::runtime_error);
+  REQUIRE_THROWS_AS(o.load_restart(store), std::runtime_error);
 }
