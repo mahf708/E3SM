@@ -29,6 +29,11 @@ add_executable(test_inference_context test_inference_context.cpp)
 target_link_libraries(test_inference_context PRIVATE emulator_common Catch2)
 add_test(NAME inference_context_tests COMMAND test_inference_context)
 
+# Test for the component field layer: FieldList, FieldSet, CouplerBinding
+add_executable(test_fields test_fields.cpp)
+target_link_libraries(test_fields PRIVATE emulator_common Catch2)
+add_test(NAME fields_tests COMMAND test_fields)
+
 # Test for FpeGuard, which every ML backend wraps its model calls in
 add_executable(test_fpe_guard test_fpe_guard.cpp)
 target_link_libraries(test_fpe_guard PRIVATE emulator_common Catch2)

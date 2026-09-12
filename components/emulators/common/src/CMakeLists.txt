@@ -5,6 +5,9 @@ add_subdirectory(coupler_api)
 set(EMULATOR_COMMON_CXX_SOURCES
   emulator.cpp
   emulator_c_api.cpp
+  fields/field_list.cpp
+  fields/field_set.cpp
+  fields/coupler_binding.cpp
   inference/tensor.cpp
   inference/fpe_guard.cpp
   inference/inference_config.cpp
@@ -49,6 +52,7 @@ target_include_directories(emulator_common PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/inference
+  ${CMAKE_CURRENT_SOURCE_DIR}/fields
 )
 
 target_include_directories(emulator_common PUBLIC
