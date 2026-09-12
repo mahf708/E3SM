@@ -9,6 +9,8 @@ set(EMULATOR_COMMON_CXX_SOURCES
   fields/field_set.cpp
   fields/coupler_binding.cpp
   fields/registry_adapter.cpp
+  grid/horizontal_grid.cpp
+  grid/scrip_reader.cpp
   inference/tensor.cpp
   inference/fpe_guard.cpp
   inference/inference_config.cpp
@@ -54,6 +56,7 @@ target_include_directories(emulator_common PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/inference
   ${CMAKE_CURRENT_SOURCE_DIR}/fields
+  ${CMAKE_CURRENT_SOURCE_DIR}/grid
 )
 
 target_include_directories(emulator_common PUBLIC
@@ -85,4 +88,9 @@ if(EMULATOR_ENABLE_LIBTORCH)
   # with (-D_GLIBCXX_USE_CXX11_ABI) on its interface, and every translation
   # unit that ends up in the same binary has to agree with it.
   target_link_libraries(emulator_common PUBLIC "${TORCH_LIBRARIES}")
+endif()
+
+if(EMULATOR_ENABLE_NETCDF)
+  target_compile_definitions(emulator_common PUBLIC EMULATOR_HAVE_NETCDF)
+  target_link_libraries(emulator_common PUBLIC emulator_netcdf)
 endif()

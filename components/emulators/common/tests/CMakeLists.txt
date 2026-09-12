@@ -39,6 +39,19 @@ add_executable(test_registry_adapter test_registry_adapter.cpp)
 target_link_libraries(test_registry_adapter PRIVATE emulator_common Catch2)
 add_test(NAME registry_adapter_tests COMMAND test_registry_adapter)
 
+# Test for the grid, decomposition and coupler domain
+add_executable(test_grid test_grid.cpp)
+target_link_libraries(test_grid PRIVATE emulator_common Catch2)
+add_test(NAME grid_tests COMMAND test_grid)
+
+# Test for the SCRIP reader: writes its own small files, and reads the real
+# 180x360 Gaussian grid where that file exists
+if(EMULATOR_ENABLE_NETCDF)
+  add_executable(test_scrip_reader test_scrip_reader.cpp)
+  target_link_libraries(test_scrip_reader PRIVATE emulator_common Catch2)
+  add_test(NAME scrip_reader_tests COMMAND test_scrip_reader)
+endif()
+
 # Test for FpeGuard, which every ML backend wraps its model calls in
 add_executable(test_fpe_guard test_fpe_guard.cpp)
 target_link_libraries(test_fpe_guard PRIVATE emulator_common Catch2)
