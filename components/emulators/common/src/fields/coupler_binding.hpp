@@ -13,6 +13,7 @@
 
 #include "field_list.hpp"
 #include "field_set.hpp"
+#include "mask_set.hpp"
 
 namespace emulator {
 namespace fields {
@@ -82,6 +83,9 @@ struct FieldSpec {
   /// Units, e.g. "K".  Unused by the MCT seam; the C++ coupler's registry
   /// refuses a field without them (see RegistryAdapter).
   std::string units = {};
+  /// Exports only: the MaskSet entry bounding this field.  Outside it the
+  /// coupler receives zero, whatever the component's array holds there.
+  std::string mask = {};
 };
 
 /**
@@ -107,6 +111,11 @@ struct FieldSpec {
  *    zero for Faxa_swvdr" is something a log says rather than something an
  *    energy budget eventually reveals.
  *
+ * An export spec may name a mask (FieldSpec::mask); the mask must be in the
+ * MaskSet passed at construction, and push() writes zero outside it.  An
+ * import spec naming a mask is refused: what the coupler sends is its own
+ * business.
+ *
  * Every field named in `specs` must already be in the FieldSet.
  */
 class CouplerBinding {
@@ -115,7 +124,8 @@ public:
 
   CouplerBinding(Direction direction, FieldSet &fields,
                  const std::vector<FieldSpec> &specs,
-                 const FieldList &coupler_fields);
+                 const FieldList &coupler_fields,
+                 const MaskSet *masks = nullptr);
 
   /// Coupler to component.  Only valid for an Import binding.
   void pull(const AttrVectView &coupler);
@@ -139,6 +149,7 @@ private:
   struct Pair {
     std::span<double> field;
     std::size_t row;
+    std::span<const double> mask; ///< empty: unmasked
   };
 
   void check_view(const AttrVectView &coupler) const;
@@ -151,6 +162,7 @@ private:
   std::vector<std::string> m_bound;
   std::vector<std::string> m_absent;
   std::vector<std::string> m_unbound;
+  std::vector<std::string> m_masked; ///< "field (mask)" for the summary
 };
 
 } // namespace fields

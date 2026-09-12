@@ -79,7 +79,8 @@ void AttrVectView::fill(std::size_t field, double value) {
 
 CouplerBinding::CouplerBinding(Direction direction, FieldSet &fields,
                                const std::vector<FieldSpec> &specs,
-                               const FieldList &coupler_fields)
+                               const FieldList &coupler_fields,
+                               const MaskSet *masks)
     : m_direction(direction), m_fields(&fields),
       m_coupler_fields(&coupler_fields) {
   std::vector<bool> row_bound(coupler_fields.size(), false);
@@ -111,8 +112,30 @@ CouplerBinding::CouplerBinding(Direction direction, FieldSet &fields,
                                   "the " + direction_name(direction) +
                                   " specs.");
     }
+    std::span<const double> mask;
+    if (!spec.mask.empty()) {
+      if (direction == Direction::Import) {
+        throw std::invalid_argument("Import field '" + spec.name +
+                                    "' names a mask; only exports are "
+                                    "masked.");
+      }
+      if (masks == nullptr || !masks->contains(spec.mask)) {
+        throw std::invalid_argument(
+            "Export field '" + spec.name + "' is bounded by mask '" +
+            spec.mask + "', which has not been set. Masks are part of the "
+            "component's domain and must exist before coupling is set up.");
+      }
+      mask = masks->get(spec.mask);
+      if (mask.size() != fields.npoints()) {
+        throw std::invalid_argument("Mask '" + spec.mask + "' has " +
+                                    std::to_string(mask.size()) +
+                                    " points; the fields have " +
+                                    std::to_string(fields.npoints()) + ".");
+      }
+      m_masked.push_back(spec.name + " (" + spec.mask + ")");
+    }
     row_bound[*row] = true;
-    m_pairs.push_back({fields.get(spec.name), *row});
+    m_pairs.push_back({fields.get(spec.name), *row, mask});
     m_bound.push_back(spec.name);
   }
 
@@ -174,6 +197,13 @@ void CouplerBinding::push(AttrVectView &coupler) const {
   check_view(coupler);
   for (const auto &pair : m_pairs) {
     coupler.write(pair.row, pair.field);
+    if (!pair.mask.empty()) {
+      for (std::size_t p = 0; p < pair.mask.size(); ++p) {
+        if (pair.mask[p] == 0.0) {
+          coupler.at(pair.row, p) = 0.0;
+        }
+      }
+    }
   }
   for (const auto row : m_zero_rows) {
     coupler.fill(row, 0.0);
@@ -186,6 +216,9 @@ std::string CouplerBinding::summary() const {
   oss << direction_name(m_direction) << ": " << m_bound.size() << " of "
       << m_coupler_fields->size() << " coupler fields bound\n"
       << "  bound:   " << join(m_bound) << "\n";
+  if (!m_masked.empty()) {
+    oss << "  masked:  " << join(m_masked) << "\n";
+  }
   if (!m_absent.empty()) {
     oss << "  absent (optional, kept at fill): " << join(m_absent) << "\n";
   }

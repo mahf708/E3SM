@@ -161,6 +161,10 @@ protected:
   /// after every run_impl().  (Imports are read through imports().)
   fields::FieldSet &mutable_exports() { return m_exports; }
 
+  /// Per-channel masks named by export specs.  Set them before coupling is
+  /// set up; sized to the domain when set_domain() is called.
+  fields::MaskSet &masks() { return m_masks; }
+
   // Virtual methods for derived classes
   virtual void init_impl() = 0;
   virtual void run_impl(int dt) = 0;
@@ -195,6 +199,7 @@ private:
   CouplingDesc m_cpl{};
   fields::FieldSet m_imports;
   fields::FieldSet m_exports;
+  fields::MaskSet m_masks;
   std::optional<fields::CouplerBinding> m_import_binding;
   std::optional<fields::CouplerBinding> m_export_binding;
 };

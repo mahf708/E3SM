@@ -62,6 +62,7 @@ void Emulator::set_domain(grid::Domain domain, int nx, int ny,
         " local cells but only " + std::to_string(num_global) + " global.");
   }
   m_domain = std::move(domain);
+  m_masks = fields::MaskSet(n);
   m_nx = nx;
   m_ny = ny;
   m_num_global = num_global;
@@ -170,7 +171,8 @@ void Emulator::setup_coupling(const CouplingDesc &cpl) {
   m_import_binding.emplace(fields::CouplerBinding::Direction::Import,
                            m_imports, wanted.imports, m_import_list);
   m_export_binding.emplace(fields::CouplerBinding::Direction::Export,
-                           m_exports, wanted.exports, m_export_list);
+                           m_exports, wanted.exports, m_export_list,
+                           &m_masks);
 }
 
 void Emulator::pull_imports() {

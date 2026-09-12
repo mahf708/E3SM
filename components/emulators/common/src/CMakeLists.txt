@@ -7,6 +7,7 @@ set(EMULATOR_COMMON_CXX_SOURCES
   emulator_c_api.cpp
   fields/field_list.cpp
   fields/field_set.cpp
+  fields/mask_set.cpp
   fields/coupler_binding.cpp
   fields/registry_adapter.cpp
   grid/horizontal_grid.cpp

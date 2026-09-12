@@ -5,6 +5,7 @@
 #include "coupler_binding.hpp"
 #include "field_list.hpp"
 #include "field_set.hpp"
+#include "mask_set.hpp"
 
 #include <string>
 #include <vector>
@@ -307,6 +308,85 @@ TEST_CASE("A binding checks direction and point count every step",
   AttrVectView av_swapped(data.data(), swapped, 2, 3);
   REQUIRE_THROWS_WITH(import.pull(av_swapped),
                       Catch::Contains("laid out differently"));
+}
+
+// ---------------------------------------------------------------------------
+// MaskSet and masked exports
+// ---------------------------------------------------------------------------
+
+TEST_CASE("MaskSet holds binary masks and refuses anything else", "[fields]") {
+  MaskSet masks(4);
+  masks.set("ocean", std::vector<double>{1, 1, 1, 0});
+  masks.set("sea_ice", std::vector<double>{1, 0, 0, 0});
+  REQUIRE(masks.count("ocean") == 3);
+  REQUIRE(masks.count("sea_ice") == 1);
+  REQUIRE(masks.names() == std::vector<std::string>{"ocean", "sea_ice"});
+
+  REQUIRE_THROWS_WITH(masks.set("ice_fraction",
+                                std::vector<double>{0.9, 0, 0.2, 0}),
+                      Catch::Contains("2 values") &&
+                          Catch::Contains("point 0 is 0.9"));
+  REQUIRE_THROWS_WITH(masks.set("short", std::vector<double>{1, 1}),
+                      Catch::Contains("2 values for 4 points"));
+  REQUIRE_THROWS_WITH(masks.get("land"), Catch::Contains("ocean, sea_ice"));
+}
+
+TEST_CASE("An export bounded by its channel's mask is zero outside it",
+          "[fields]") {
+  // The emulator_comps failure in miniature: four ocean cells, sea ice valid
+  // on the first only.  The model's ice channel holds values everywhere --
+  // it always does -- and on the ocean mask they would reach the coupler as
+  // sea ice in the tropics.
+  const auto o2x = FieldList::parse("So_t:Si_ifrac");
+  FieldSet fields(4);
+  auto sst = fields.add("So_t");
+  auto ice = fields.add("Si_ifrac");
+  for (std::size_t i = 0; i < 4; ++i) {
+    sst[i] = 300.0;
+    ice[i] = 0.6;
+  }
+  MaskSet masks(4);
+  masks.set("ocean", std::vector<double>{1, 1, 1, 1});
+  masks.set("sea_ice", std::vector<double>{1, 0, 0, 0});
+
+  CouplerBinding bind(CouplerBinding::Direction::Export, fields,
+                      {{"So_t", Need::Required, "K", "ocean"},
+                       {"Si_ifrac", Need::Required, "1", "sea_ice"}},
+                      o2x, &masks);
+  std::vector<double> av(2 * 4, -1.0);
+  AttrVectView view(av.data(), o2x, 2, 4);
+  bind.push(view);
+
+  REQUIRE(view.at(1, 0) == 0.6);
+  REQUIRE(view.at(1, 1) == 0.0);
+  REQUIRE(view.at(1, 3) == 0.0);
+  REQUIRE(view.at(0, 3) == 300.0);
+  // The component's own array is untouched.
+  REQUIRE(ice[3] == 0.6);
+  REQUIRE_THAT(bind.summary(),
+               Catch::Contains("masked:  So_t (ocean) Si_ifrac (sea_ice)"));
+}
+
+TEST_CASE("A mask that is named but not set fails at bind time", "[fields]") {
+  const auto o2x = FieldList::parse("Si_ifrac");
+  FieldSet fields(2);
+  fields.add("Si_ifrac");
+  MaskSet masks(2);
+
+  REQUIRE_THROWS_WITH(
+      CouplerBinding(CouplerBinding::Direction::Export, fields,
+                     {{"Si_ifrac", Need::Required, "1", "sea_ice"}}, o2x,
+                     &masks),
+      Catch::Contains("mask 'sea_ice'") && Catch::Contains("not been set"));
+  REQUIRE_THROWS_AS(
+      CouplerBinding(CouplerBinding::Direction::Export, fields,
+                     {{"Si_ifrac", Need::Required, "1", "sea_ice"}}, o2x),
+      std::invalid_argument);
+  REQUIRE_THROWS_WITH(
+      CouplerBinding(CouplerBinding::Direction::Import, fields,
+                     {{"Si_ifrac", Need::Required, "1", "sea_ice"}}, o2x,
+                     &masks),
+      Catch::Contains("only exports are masked"));
 }
 
 } // namespace test
