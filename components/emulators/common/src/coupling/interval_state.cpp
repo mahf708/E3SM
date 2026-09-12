@@ -153,10 +153,22 @@ bool IntervalMean::load_from(RestartStore &store, std::string_view prefix,
 
 BracketedState::BracketedState(std::vector<std::string> names,
                                std::size_t npoints)
-    : m_names(std::move(names)), m_npoints(npoints),
+    : BracketedState(names,
+                     std::vector<Temporal>(names.size(), Temporal::Snapshot),
+                     npoints) {}
+
+BracketedState::BracketedState(std::vector<std::string> names,
+                               std::vector<Temporal> kinds,
+                               std::size_t npoints)
+    : m_names(std::move(names)), m_kinds(std::move(kinds)), m_npoints(npoints),
       m_lower(m_names.size(), std::vector<double>(npoints, 0.0)),
       m_upper(m_names.size(), std::vector<double>(npoints, 0.0)) {
   check_unique(m_names, "A bracketed state");
+  if (m_kinds.size() != m_names.size()) {
+    throw std::invalid_argument(
+        "A bracketed state of " + std::to_string(m_names.size()) +
+        " channels given " + std::to_string(m_kinds.size()) + " kinds.");
+  }
 }
 
 std::size_t BracketedState::index_of(std::string_view name) const {
@@ -211,7 +223,7 @@ void BracketedState::blend(double f, fields::FieldSet &out) const {
     const auto &lo = m_lower[c];
     const auto &hi = m_upper[c];
     auto dst = dests[c];
-    if (!m_interpolate) {
+    if (!m_interpolate || m_kinds[c] == Temporal::IntervalMean) {
       std::copy(hi.begin(), hi.end(), dst.begin());
       continue;
     }

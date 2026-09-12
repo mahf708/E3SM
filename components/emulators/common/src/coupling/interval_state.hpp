@@ -80,14 +80,32 @@ private:
  * the component keeps `lower` (valid at the start of the interval) and
  * `upper` (one emulator step later) and gives the coupler a linear blend.
  *
+ * Only *snapshot* channels are interpolated.  A channel that is an interval
+ * mean over the emulator step (a flux, precipitation, SOLIN) is already the
+ * right value for every coupler step inside the interval, and interpolating
+ * it lags it by half a step: in the Fortran ACE atmosphere, holding the mean
+ * channels instead was worth 42 W/m2 at the surface.  So each channel has a
+ * Temporal kind, and blend() holds the IntervalMean ones at the upper
+ * bracket.
+ *
  * Both brackets go to the restart.  Keeping only the newest restarts the
  * interpolation from a single state, and the coupler sees a different
  * surface for the rest of the interval.
  */
 class BracketedState {
 public:
+  /// What a channel's value at an emulator step means in time.
+  enum class Temporal {
+    Snapshot,    ///< valid at that instant: interpolate between brackets
+    IntervalMean ///< the mean over the step it ends: hold the upper bracket
+  };
+
   BracketedState() = default;
+  /// Every channel a snapshot.
   BracketedState(std::vector<std::string> names, std::size_t npoints);
+  /// One Temporal per name.
+  BracketedState(std::vector<std::string> names, std::vector<Temporal> kinds,
+                 std::size_t npoints);
 
   /// Seed both brackets from one state: the initial condition, where there
   /// is nothing earlier to blend from.
@@ -98,7 +116,8 @@ public:
   void advance(const fields::FieldSet &new_upper);
 
   /**
-   * @brief Write lower + f (upper - lower) into every channel of `out`.
+   * @brief Write lower + f (upper - lower) into every snapshot channel of
+   *        `out`, and upper into every interval-mean channel.
    *
    * With interpolation off, `out` gets the upper bracket whatever `f` is:
    * the ablation the Fortran ocean carried as `eocn_interp_state`.
@@ -108,6 +127,7 @@ public:
   void blend(double f, fields::FieldSet &out) const;
 
   bool seeded() const { return m_seeded; }
+  Temporal kind(std::string_view name) const { return m_kinds[index_of(name)]; }
   void set_interpolate(bool on) { m_interpolate = on; }
   bool interpolate() const { return m_interpolate; }
 
@@ -124,6 +144,7 @@ private:
                const char *what) const;
 
   std::vector<std::string> m_names;
+  std::vector<Temporal> m_kinds;
   std::size_t m_npoints = 0;
   std::vector<std::vector<double>> m_lower;
   std::vector<std::vector<double>> m_upper;

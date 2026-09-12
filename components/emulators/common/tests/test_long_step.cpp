@@ -263,6 +263,35 @@ TEST_CASE("A bracketed state blends between its brackets",
   REQUIRE_THROWS_AS(brackets.blend(1.5, out), std::invalid_argument);
 }
 
+TEST_CASE("Interval-mean channels are held, snapshots interpolated",
+          "[long_step][bracket]") {
+  using Temporal = BracketedState::Temporal;
+  fields::FieldSet state(1);
+  auto ts = state.add("TS");
+  auto lh = state.add("LHFLX");
+  BracketedState brackets({"TS", "LHFLX"},
+                          {Temporal::Snapshot, Temporal::IntervalMean}, 1);
+  ts[0] = 280.0;
+  lh[0] = 80.0;
+  brackets.set_both(state);
+  ts[0] = 284.0;
+  lh[0] = 120.0;
+  brackets.advance(state);
+
+  fields::FieldSet out(1);
+  out.add("TS");
+  out.add("LHFLX");
+  brackets.blend(0.25, out);
+  REQUIRE(out.get("TS")[0] == 281.0);
+  // The 6 h mean ending at the upper bracket is the flux for every coupler
+  // step in that window; blending would lag it by half a step.
+  REQUIRE(out.get("LHFLX")[0] == 120.0);
+  REQUIRE(brackets.kind("LHFLX") == Temporal::IntervalMean);
+
+  REQUIRE_THROWS_AS(BracketedState({"TS", "LHFLX"}, {Temporal::Snapshot}, 1),
+                    std::invalid_argument);
+}
+
 TEST_CASE("A bracketed state needs both brackets back from a restart",
           "[long_step][bracket][restart]") {
   fields::FieldSet state(1);
