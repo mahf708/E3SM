@@ -9,17 +9,24 @@ set(EMULATORATM_CXX_SOURCES
 # emulator_driver. In STANDALONE_MODE the symbol comes from
 # emulator_driver/src/emulator_factory.cpp instead.
 # TODO: get rid of this hacky workaround?!
-# if(NOT STANDALONE_MODE)
-#   list(APPEND EMULATORATM_CXX_SOURCES src/atm_factory.cpp)
-# endif()
+if(NOT STANDALONE_MODE)
+  # Provides emulator_create, which atm_comp_mct.F90 calls.  In standalone
+  # the symbol comes from emulator_driver instead.
+  list(APPEND EMULATORATM_CXX_SOURCES src/atm_factory.cpp)
+endif()
 
 set(EMULATORATM_CXX_HEADERS
   src/atm.hpp
 )
 
-# set(EMULATORATM_F90_SOURCES
-#   src/atm_comp_mct.F90
-# )
+# The MCT cap.  Was commented out, so libemulatoratm shipped no
+# atm_comp_mct.mod and any case using this component failed linking the
+# driver with "Cannot open module file 'atm_comp_mct.mod'".  It stayed
+# hidden because no compset existed -- and the file did not compile either
+# until its two undeclared variables were declared.
+set(EMULATORATM_F90_SOURCES
+  src/atm_comp_mct.F90
+)
 
 if(STANDALONE_MODE)
   # Build only C++ sources in standalone mode

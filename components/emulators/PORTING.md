@@ -493,6 +493,38 @@ Run on this branch, on Perlmutter, 2026-09-12:
   moving these components onto a newer base changed nothing about what they
   compute.
 
+### How far a real case gets today
+
+`EX2000-EMULATM-EMULOCN` at `gauss180x360_gauss180x360`, pm-gpu, MCT driver.
+It builds, and **`emulatorocn` initializes correctly**:
+
+```
+(emulatorocn) ocn_init_mct starting
+(ocn_read_scrip_mesh) reading .../gaussian_180x360_latlon.scrip.20260127.nc
+(emulatorocn) ocean mask: 44892 of 64800 cells are ocean
+(emulatorocn) grid: 360 x 180 = 64800 cells
+(emulatorocn) ocn_init_mct complete
+```
+
+44,892 is the right number — the same count the checkpoint's own initial
+condition carries — so the SCRIP read, the grid, the netCDF initial-condition
+reader and the mask all work through the real CIME path.
+
+It then stops in the **coupler's** domain check:
+
+```
+seq_domain_check_grid - n:*** d1: 0.000000 d2: 89.236642 diff: 89.236642
+(seq_domain_check_grid) maximum difference for lat 89.2366416692184
+ERROR: (seq_domain_check_grid) incompatible domain grid coordinates
+```
+
+`d1` is the *atmosphere's* latitude and it is zero; `d2` is the ocean's, and
+89.2366 is the first Gaussian latitude of a 180-point grid — correct.
+`EmulatorAtm::init_impl` is still a stub that never populates its grid, and its
+buildnml reports `nx: 64800, ny: 1`. So the blocker is entirely on the
+atmosphere side, and the next step is to give `emulatoratm` a real grid rather
+than anything in the ocean.
+
 ### Two traps worth knowing before you try this
 
 **The `cime` submodule in a working tree may be older than the branch
@@ -508,6 +540,14 @@ has a `config_machines.xsd` without `BATCHED_BUILD` and a
 `GenericXML.write(force_write=True)` that stats a file it has not written
 yet. It is not compset-specific — a plain `F2010` case fails the same way,
 which is the cheap way to confirm it is not your change.
+
+**`emulatoratm`'s Fortran cap was commented out of its own CMakeLists**, so
+`libemulatoratm` shipped no `atm_comp_mct.mod` and the driver failed to link
+with `Cannot open module file 'atm_comp_mct.mod'`.  Enabled — which was only
+possible after declaring the two undeclared variables that stopped the file
+compiling in the first place.  Its `atm_factory.cpp`, which provides the
+`emulator_create` the cap calls, was commented out for the integrated build
+too.
 
 **`emulator_common` did not compile inside E3SM at all.** It included
 `moab/iMOAB.h` unconditionally and linked a MOAB target only the standalone
