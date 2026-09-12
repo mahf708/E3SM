@@ -89,9 +89,21 @@ endif()
 # Serial netCDF-C is all that is wanted here -- one small global field at a
 # time, on one rank, during initialization.  (Parallel, decomposed I/O is
 # SCORPIO's job and belongs to the restart writer, not to this.)
+# Off by default standalone, so the unit-test loop needs no netCDF at all.
+# On by default in the integrated build, where E3SM has netCDF as a hard
+# dependency and the reader is the only way a component gets its initial
+# condition -- without it a real case configures and builds happily and then
+# aborts in init saying the build has no reader, which is a poor way to find
+# out.
+if (STANDALONE_MODE)
+  set(_emulator_netcdf_default OFF)
+else()
+  set(_emulator_netcdf_default ON)
+endif()
+
 option(EMULATOR_ENABLE_NETCDF
   "Build the netCDF initial-condition reader (needs a serial netCDF-C install)"
-  OFF)
+  ${_emulator_netcdf_default})
 
 if(EMULATOR_ENABLE_NETCDF)
   # Three ways to be told where netCDF is, in decreasing order of how much the
@@ -114,6 +126,21 @@ if(EMULATOR_ENABLE_NETCDF)
   set(EMULATOR_NETCDF_INCLUDE_DIRS "")
   set(EMULATOR_NETCDF_LIBRARIES "")
   set(EMULATOR_NETCDF_HOW "")
+
+  # In the integrated build E3SM has already found netCDF and exported
+  # NETCDF_PATH from the machine config.  Prefer that over probing: it is the
+  # netCDF the rest of the executable is linked against, and a second one
+  # found independently could be a different library version.
+  if (NOT STANDALONE_MODE AND NOT NETCDF_ROOT)
+    if (DEFINED ENV{NETCDF_PATH})
+      set(NETCDF_ROOT "$ENV{NETCDF_PATH}" CACHE PATH "" FORCE)
+    elseif (DEFINED ENV{NETCDF_DIR})
+      set(NETCDF_ROOT "$ENV{NETCDF_DIR}" CACHE PATH "" FORCE)
+    endif()
+    if (NETCDF_ROOT)
+      message(STATUS "Emulator netCDF: using E3SM's ${NETCDF_ROOT}")
+    endif()
+  endif()
 
   # So find_package(netCDF) takes NETCDF_ROOT as a search prefix rather than
   # warning that it is ignoring it.
