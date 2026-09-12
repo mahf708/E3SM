@@ -81,6 +81,24 @@ TEST_CASE("Declination follows the orbit", "[insolation]") {
   REQUIRE(eccf < 1.04);
 }
 
+TEST_CASE("The present-day orbit puts perihelion in early January",
+          "[insolation]") {
+  // 1990 elements, as shr_orb_params reports them for iyear_AD = 1990.
+  const auto orbit = Orbit::from_elements(0.016715, 23.4441, 102.7);
+  double best_day = 0, best = 0;
+  for (double day = 1; day <= 365; day += 0.5) {
+    double delta = 0, eccf = 0;
+    solar_declination(day, orbit, delta, eccf);
+    if (eccf > best) {
+      best = eccf;
+      best_day = day;
+    }
+  }
+  REQUIRE(best_day >= 1.0);
+  REQUIRE(best_day <= 8.0);
+  REQUIRE(best == Approx(1.0 / ((1 - 0.016715) * (1 - 0.016715))).epsilon(1e-3));
+}
+
 TEST_CASE("At an equinox noon the sun is overhead on the equator at 0 E",
           "[insolation]") {
   const std::vector<double> lat{0.0, 60.0}, lon{0.0, 0.0};

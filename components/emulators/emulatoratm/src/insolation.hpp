@@ -18,6 +18,14 @@ struct Orbit {
   double mvelpp = 0.0; ///< moving vernal equinox longitude of perihelion + pi, rad
   double lambm0 = 0.0; ///< mean longitude of perihelion at the vernal equinox, rad
   double obliqr = 0.0; ///< obliquity, rad
+
+  /**
+   * @brief From the orbital elements, as shr_orb_params derives them.
+   * @param eccen eccentricity
+   * @param obliq_deg obliquity, degrees
+   * @param mvelp_deg moving vernal equinox longitude of perihelion, degrees
+   */
+  static Orbit from_elements(double eccen, double obliq_deg, double mvelp_deg);
 };
 
 /// Total solar irradiance, W/m2, as RRTMG and EATM use it.

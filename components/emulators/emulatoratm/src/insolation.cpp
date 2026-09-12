@@ -38,6 +38,24 @@ double julian_day_noleap(int ymd, int tod) {
   return days_before_month[month - 1] + day + tod / 86400.0;
 }
 
+Orbit Orbit::from_elements(double eccen, double obliq_deg, double mvelp_deg) {
+  constexpr double degrad = pi / 180.0;
+  Orbit o;
+  o.eccen = eccen;
+  o.obliqr = obliq_deg * degrad;
+  // shr_orb_params: 180 degrees is added because the observations are
+  // earth-centred.
+  o.mvelpp = (mvelp_deg + 180.0) * degrad;
+  const double e2 = eccen * eccen;
+  const double e3 = e2 * eccen;
+  const double beta = std::sqrt(1.0 - e2);
+  o.lambm0 = 2.0 * ((0.5 * eccen + 0.125 * e3) * (1.0 + beta) *
+                        std::sin(o.mvelpp) -
+                    0.25 * e2 * (0.5 + beta) * std::sin(2.0 * o.mvelpp) +
+                    0.125 * e3 * (1.0 / 3.0 + beta) * std::sin(3.0 * o.mvelpp));
+  return o;
+}
+
 void solar_declination(double calday, const Orbit &o, double &delta,
                        double &eccf) {
   constexpr double dayspy = 365.0;

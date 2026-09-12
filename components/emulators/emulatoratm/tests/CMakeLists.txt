@@ -26,3 +26,10 @@ add_test(NAME insolation_tests COMMAND test_insolation)
 add_executable(test_ace_real_model test_ace_real_model.cpp)
 target_link_libraries(test_ace_real_model PRIVATE emulatoratm Catch2)
 emulator_add_mpi_test(ace_real_model_tests test_ace_real_model)
+
+# AceAtmosphere with the real checkpoint: a coupled day, and a mid-interval
+# restart that must match it bit for bit.  Skips where the files, netCDF,
+# libtorch or a GPU are missing.
+add_executable(test_ace_atmosphere_real test_ace_atmosphere_real.cpp)
+target_link_libraries(test_ace_atmosphere_real PRIVATE emulatoratm Catch2)
+emulator_add_mpi_test(ace_atmosphere_real_tests test_ace_atmosphere_real)
