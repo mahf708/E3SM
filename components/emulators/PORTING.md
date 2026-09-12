@@ -457,14 +457,26 @@ Run on this branch, on Perlmutter, 2026-09-12:
 - **The same suite in four configurations** — bare, `+python`, `+libtorch`
   (CPU 2.6.0), `+netcdf` — each with the same two pre-existing failures and
   nothing else.
-- **A full E3SM build of the Fortran emulator compset**
-  (`E2000-EATM-EOCN-EICE` at `gauss180x360_gauss180x360`, pm-gpu): builds
-  successfully, which exercises the whole transplanted CIME and CMake path —
-  the component roots, the grid, the compset, `find_dep_packages.cmake`'s
-  conditional FTorch, and `build_model.cmake`'s FTorch/libtorch link. The
+- **A full E3SM build and run of the Fortran emulator compset**
+  (`E2000-EATM-EOCN-EICE` at `gauss180x360_gauss180x360`, pm-gpu, MCT driver,
+  11 days). This exercises the whole transplanted CIME and CMake path — the
+  component roots, the grid, the compset, `find_dep_packages.cmake`'s
+  conditional FTorch and `build_model.cmake`'s FTorch/libtorch link — and the
   generated `eocn_in` resolves the transplanted defaults correctly, including
-  `eocn_forcing_source = 'atm_raw'`, the masked trace and the ice-mask initial
-  condition.
+  `eocn_forcing_source = 'atm_raw'`, the masked trace and the ice-mask
+  initial condition.
+
+  The run closed two full emulator windows, both reporting
+  `240 step flux window (240 with published raw forcing)`, so the
+  atmosphere→ocean side channel is live and the reference forcing path is the
+  one being used.
+
+  **And it is bit-identical to the run that was validated on the old
+  branch.** Sea surface temperature, salinity and exported ice fraction at
+  day 11 all compare exactly equal to the corresponding `fix-all` output from
+  `mahf708/eocn/add-samudra`. That is the property the transplant had to have:
+  moving these components onto a newer base changed nothing about what they
+  compute.
 
 ### Two traps worth knowing before you try this
 
