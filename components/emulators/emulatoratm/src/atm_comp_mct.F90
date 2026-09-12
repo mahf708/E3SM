@@ -18,12 +18,13 @@ module atm_comp_mct
                                seq_flds_x2a_fields
    use seq_comm_mct,     only: seq_comm_inst, seq_comm_name, &
                                seq_comm_suffix
+   use shr_kind_mod,     only: CXX=>SHR_KIND_CXX
    use shr_kind_mod,     only: IN=>SHR_KIND_IN, R8=>SHR_KIND_R8, &
                                CL=>SHR_KIND_CL
    use shr_file_mod,     only: shr_file_getunit, shr_file_setIO, &
                                shr_file_getLogUnit, &
                                shr_file_setLogUnit
-   use shr_sys_mod,      only: shr_sys_flush
+   use shr_sys_mod,      only: shr_sys_flush, shr_sys_abort
    use iso_c_binding
    use coupler_types,    only: emulator_grid_desc, emulator_create_cfg, &
                                coupling_desc, &
@@ -62,12 +63,20 @@ CONTAINS
       type(mct_gGrid),         pointer :: dom_atm
       integer(IN) :: phase, ierr, lsize
       integer(IN) :: cur_ymd, cur_tod
+      ! The case start, which create_instance passes to the C++ side.
+      ! These were used at line 126 without ever being declared, so this
+      ! file did not compile at all under its own implicit none.
+      integer(IN) :: case_start_ymd, case_start_tod
       character(CL) :: run_type
       character(kind=c_char, len=256), target :: input_file_c
       character(kind=c_char, len=256), target :: log_file_c
       character(kind=c_char, len=256), target :: calendar_c
-      character(kind=c_char, len=256), target :: import_fields_c
-      character(kind=c_char, len=256), target :: export_fields_c
+      ! seq_flds_x2a_fields / a2x_fields are character(SHR_KIND_CXX) and run
+      ! to several hundred characters on a real compset.  At len=256 the
+      ! assignment below truncated them silently, so the C++ side got a short
+      ! but plausible field list and a wrong field count with no error.
+      character(kind=c_char, len=CXX), target :: import_fields_c
+      character(kind=c_char, len=CXX), target :: export_fields_c
       character(len=256) :: log_file_f
       character(len=256) :: calendar_f
       integer(c_int) :: run_type_c
@@ -156,6 +165,13 @@ CONTAINS
       call mct_aVect_zero(a2x)
 
       ! Build null-terminated field strings for C
+      ! Guarded rather than trusted: a field list that outgrows the buffer
+      ! would otherwise be truncated in the assignment with no diagnostic.
+      if (len_trim(seq_flds_a2x_fields) + 1 > CXX .or. &
+          len_trim(seq_flds_x2a_fields) + 1 > CXX) then
+         call shr_sys_abort('(emulatoratm) coupler field list longer than '// &
+              'SHR_KIND_CXX; the C++ side would receive a truncated list')
+      endif
       export_fields_c = trim(seq_flds_a2x_fields)//C_NULL_CHAR
       import_fields_c = trim(seq_flds_x2a_fields)//C_NULL_CHAR
 

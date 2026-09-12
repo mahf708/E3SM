@@ -55,6 +55,13 @@ module coupler_types
    public :: coupling_desc, emulator_grid_desc, emulator_create_cfg
    public :: field_attributes, registered_field_desc
 
+   ! Backing store for the C strings handed out by create_config; see the
+   ! comment there.  Not thread-safe, and does not need to be: components are
+   ! initialized in sequence by the driver.
+   character(kind=c_char), allocatable, target, private :: cfg_input_file_c(:)
+   character(kind=c_char), allocatable, target, private :: cfg_log_file_c(:)
+   character(kind=c_char), allocatable, target, private :: cfg_calendar_c(:)
+
 contains
 
    subroutine to_c_string(str, cstr)
@@ -87,14 +94,16 @@ contains
       character(len=*), intent(in)  :: log_file
       character(len=*), intent(in)  :: calendar
 
-      ! local c versions
-      character(kind=c_char), allocatable, target :: input_file_c(:)
-      character(kind=c_char), allocatable, target :: log_file_c(:)
-      character(kind=c_char), allocatable, target  :: calendar_c(:)
+      ! The C strings live at module scope, not here.  They used to be
+      ! function-local `allocatable, target` arrays, which are deallocated on
+      ! return -- so the three c_loc pointers in the returned struct dangled
+      ! and every caller handed C++ garbage paths.  Saved buffers are the
+      ! minimal fix and are safe because there is one config per component
+      ! per process and the C++ side copies the strings in create_instance.
 
-      call to_c_string(input_file, input_file_c)
-      call to_c_string(log_file, log_file_c)
-      call to_c_string(calendar, calendar_c)
+      call to_c_string(input_file, cfg_input_file_c)
+      call to_c_string(log_file, cfg_log_file_c)
+      call to_c_string(calendar, cfg_calendar_c)
 
       cfg%f_comm = int(f_comm, c_int)
       cfg%comp_id = int(comp_id, c_int)
@@ -112,9 +121,9 @@ contains
       else
          cfg%case_start_tod = -1_c_int
       end if
-      cfg%input_file = c_loc(input_file_c(1))
-      cfg%log_file = c_loc(log_file_c(1))
-      cfg%calendar = c_loc(calendar_c(1))
+      cfg%input_file = c_loc(cfg_input_file_c(1))
+      cfg%log_file = c_loc(cfg_log_file_c(1))
+      cfg%calendar = c_loc(cfg_calendar_c(1))
 
    end function create_config
 
