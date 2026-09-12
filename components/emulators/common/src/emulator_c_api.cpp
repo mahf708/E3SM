@@ -137,4 +137,9 @@ void emulator_get_cols_area(void* handle, double* area) {
   emu->get_cols_area(area);
 }
 
+void emulator_get_cols_mask_frac(void* handle, double* mask, double* frac) {
+  auto* emu = static_cast<emulator::Emulator*>(handle);
+  emu->get_cols_mask_frac(mask, frac);
+}
+
 } // extern "C"

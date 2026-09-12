@@ -9,6 +9,7 @@
 //#include <memory_resource>
 #include <moab/iMOAB.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <iostream>
@@ -38,6 +39,85 @@ void Emulator::run(int dt) {
   run_impl(dt);
   push_exports();
   m_step_count++;
+}
+
+void Emulator::set_domain(grid::Domain domain, int nx, int ny,
+                          std::size_t num_global) {
+  if (is_coupled()) {
+    throw std::logic_error(
+        "Emulator '" + m_name +
+        "': the grid cannot change after setup_coupling(); the coupler's "
+        "attribute vectors were sized from the old one.");
+  }
+  const auto n = domain.size();
+  if (domain.global_ids.size() != n || domain.lon.size() != n ||
+      domain.area.size() != n || domain.mask.size() != n ||
+      domain.frac.size() != n) {
+    throw std::invalid_argument("Emulator '" + m_name +
+                                "': a domain whose arrays differ in length.");
+  }
+  if (n > num_global) {
+    throw std::invalid_argument(
+        "Emulator '" + m_name + "': " + std::to_string(n) +
+        " local cells but only " + std::to_string(num_global) + " global.");
+  }
+  m_domain = std::move(domain);
+  m_nx = nx;
+  m_ny = ny;
+  m_num_global = num_global;
+  m_has_domain = true;
+}
+
+void Emulator::set_grid_data(const EmulatorGridDesc &grid) {
+  if (grid.num_local_cols < 0 || grid.num_global_cols < 0) {
+    throw std::invalid_argument("Emulator '" + m_name +
+                                "': negative column count in the grid "
+                                "descriptor.");
+  }
+  const auto n = static_cast<std::size_t>(grid.num_local_cols);
+  if (n > 0 && (!grid.col_gids || !grid.lat || !grid.lon || !grid.area)) {
+    throw std::invalid_argument("Emulator '" + m_name +
+                                "': the grid descriptor has columns but a "
+                                "null coordinate array.");
+  }
+  grid::Domain d;
+  if (n > 0) {
+    d.global_ids.assign(grid.col_gids, grid.col_gids + n);
+    d.lat.assign(grid.lat, grid.lat + n);
+    d.lon.assign(grid.lon, grid.lon + n);
+    d.area.assign(grid.area, grid.area + n);
+  }
+  d.mask.assign(n, 1.0);
+  d.frac.assign(n, 1.0);
+  set_domain(std::move(d), grid.nx, grid.ny,
+             static_cast<std::size_t>(grid.num_global_cols));
+}
+
+int Emulator::get_num_local_cols() const {
+  return static_cast<int>(m_domain.size());
+}
+int Emulator::get_num_global_cols() const {
+  return static_cast<int>(m_num_global);
+}
+int Emulator::get_nx() const { return m_nx; }
+int Emulator::get_ny() const { return m_ny; }
+
+void Emulator::get_local_col_gids(int *gids) const {
+  std::copy(m_domain.global_ids.begin(), m_domain.global_ids.end(), gids);
+}
+
+void Emulator::get_cols_latlon(double *lat, double *lon) const {
+  std::copy(m_domain.lat.begin(), m_domain.lat.end(), lat);
+  std::copy(m_domain.lon.begin(), m_domain.lon.end(), lon);
+}
+
+void Emulator::get_cols_area(double *area) const {
+  std::copy(m_domain.area.begin(), m_domain.area.end(), area);
+}
+
+void Emulator::get_cols_mask_frac(double *mask, double *frac) const {
+  std::copy(m_domain.mask.begin(), m_domain.mask.end(), mask);
+  std::copy(m_domain.frac.begin(), m_domain.frac.end(), frac);
 }
 
 void Emulator::set_coupler_field_lists(std::string_view import_fields,

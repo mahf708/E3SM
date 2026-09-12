@@ -316,9 +316,11 @@ CONTAINS
       call mct_gGrid_importRAttr(dom_atm, "area",  data1, lsize)
       call mct_gGrid_importRAttr(dom_atm, "aream", data1, lsize)
 
-      data1(:) = 1.0_R8
+      ! Mask and frac from the component, not assumed: the same cap then
+      ! serves a component whose domain is a partial surface.
+      call emulator_get_cols_mask_frac(emu, data1, data2)
       call mct_gGrid_importRAttr(dom_atm, "mask", data1, lsize)
-      call mct_gGrid_importRAttr(dom_atm, "frac", data1, lsize)
+      call mct_gGrid_importRAttr(dom_atm, "frac", data2, lsize)
 
       deallocate(data1)
       deallocate(data2)

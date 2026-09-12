@@ -95,6 +95,15 @@ module emulator_f2c_api
          type(c_ptr), value :: handle
          real(c_double), dimension(*), intent(out) :: area
       end subroutine emulator_get_cols_area
+
+      ! Domain mask and frac: 1 for a component covering every cell, the
+      ! binary surface mask (frac equal to it) for ocean and sea ice.
+      subroutine emulator_get_cols_mask_frac(handle, mask, frac) bind(c)
+         import :: c_ptr, c_double
+         type(c_ptr), value :: handle
+         real(c_double), dimension(*), intent(out) :: mask
+         real(c_double), dimension(*), intent(out) :: frac
+      end subroutine emulator_get_cols_mask_frac
    end interface
 
 end module emulator_f2c_api

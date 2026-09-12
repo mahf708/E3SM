@@ -8,10 +8,12 @@
 
 #include "atm.hpp"
 #include "emulator_c_api.hpp"
+#include "scrip_reader.hpp"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <mpi.h>
@@ -23,7 +25,7 @@ EmulatorAtm::EmulatorAtm()
 
 void EmulatorAtm::create_instance(int comm, int comp_id,
                                   const std::string &input_file,
-                                   const std::string &log_file,
+                                  const std::string &log_file,
                                   int run_type, int start_ymd,
                                   int start_tod) {
   m_comm = comm;
@@ -34,7 +36,7 @@ void EmulatorAtm::create_instance(int comm, int comp_id,
   (void)start_ymd;
   (void)start_tod;
 
-  // Simple configuration parsing
+  std::map<std::string, std::string> config;
   if (!input_file.empty()) {
     std::ifstream ifs(input_file);
     std::string line;
@@ -50,75 +52,32 @@ void EmulatorAtm::create_instance(int comm, int comp_id,
         key.erase(key.find_last_not_of(" \t") + 1);
         val.erase(0, val.find_first_not_of(" \t"));
         val.erase(val.find_last_not_of(" \t") + 1);
-
-        if (key == "nx") {
-          m_nx = std::stoi(val);
-        }
-        if (key == "ny") {
-          m_ny = std::stoi(val);
-        }
-        if (key == "grid") {
-          // grid name identified
-        }
+        config[key] = val;
       }
     }
   }
 
-  // Compute global column count from grid dimensions
-  if (m_nx > 0) {
-    m_num_global_cols = m_nx * std::max(1, m_ny);
-  }
-
-  // If we have a global size but no local size, create a default decomposition
-  if (m_num_global_cols > 0 && m_num_local_cols == 0) {
-    int rank, size;
-    MPI_Comm_rank(MPI_Comm_f2c(m_comm), &rank);
-    MPI_Comm_size(MPI_Comm_f2c(m_comm), &size);
-
-    int n_per_rank = m_num_global_cols / size;
-    int remainder = m_num_global_cols % size;
-
-    int start_idx = rank * n_per_rank + std::min(rank, remainder);
-    m_num_local_cols = n_per_rank + (rank < remainder ? 1 : 0);
-
-    m_col_gids.resize(m_num_local_cols);
-    for (int i = 0; i < m_num_local_cols; ++i) {
-      m_col_gids[i] = start_idx + i + 1; // 1-based GIDs for MCT
+  const auto grid_file = config.find("grid_file");
+  if (grid_file == config.end()) {
+    if (config.count("nx") || config.count("ny")) {
+      throw std::invalid_argument(
+          "emulatoratm: " + input_file +
+          " sets nx/ny but no grid_file. Grid dimensions without "
+          "coordinates put every column at latitude 0, which the coupler's "
+          "domain check rejects; name the SCRIP file with `grid_file:`.");
     }
-
-    m_lat.assign(m_num_local_cols, 0.0);
-    m_lon.assign(m_num_local_cols, 0.0);
-    m_area.assign(m_num_local_cols, 1.0);
+    return; // a caller will provide the grid with set_grid_data()
   }
-}
 
-void EmulatorAtm::set_grid_data(const EmulatorGridDesc& grid) {
-  m_nx = grid.nx;
-  m_ny = grid.ny;
-  m_num_local_cols = grid.num_local_cols;
-  m_num_global_cols = grid.num_global_cols;
-
-  m_col_gids.assign(grid.col_gids, grid.col_gids + grid.num_local_cols);
-  m_lat.assign(grid.lat, grid.lat + grid.num_local_cols);
-  m_lon.assign(grid.lon, grid.lon + grid.num_local_cols);
-  m_area.assign(grid.area, grid.area + grid.num_local_cols);
-}
-
-void EmulatorAtm::get_local_col_gids(int *gids) const {
-  std::memcpy(gids, m_col_gids.data(),
-              m_col_gids.size() * sizeof(int));
-}
-
-void EmulatorAtm::get_cols_latlon(double *lat, double *lon) const {
-  std::memcpy(lat, m_lat.data(),
-              m_lat.size() * sizeof(double));
-  std::memcpy(lon, m_lon.data(),
-              m_lon.size() * sizeof(double));
-}
-
-void EmulatorAtm::get_cols_area(double *area) const {
-  std::memcpy(area, m_area.data(),
-              m_area.size() * sizeof(double));
+  const auto g = grid::read_scrip(grid_file->second);
+  int rank = 0;
+  int size = 1;
+  MPI_Comm c_comm = MPI_Comm_f2c(m_comm);
+  MPI_Comm_rank(c_comm, &rank);
+  MPI_Comm_size(c_comm, &size);
+  const auto decomp = grid::Decomposition::contiguous_blocks(g.size(), size,
+                                                             rank);
+  set_domain(grid::Domain::full(g, decomp), g.nx, g.ny, g.size());
 }
 
 // =========================================================================

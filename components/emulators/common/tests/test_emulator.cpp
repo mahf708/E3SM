@@ -339,6 +339,79 @@ TEST_CASE("An uncoupled emulator still runs", "[emulator][coupling]") {
   REQUIRE(emu.imports().size() == 0);
 }
 
+// ---------------------------------------------------------------------------
+// Grid through the base class
+// ---------------------------------------------------------------------------
+
+/// Nothing but the lifecycle: every grid getter is the base class's.
+class GridOnly : public Emulator {
+public:
+  GridOnly() : Emulator(EmulatorType::ICE, 0, 1, "grid_only") {}
+
+protected:
+  void init_impl() override {}
+  void run_impl(int) override {}
+  void final_impl() override {}
+};
+
+TEST_CASE("The base class keeps the grid it is given", "[emulator][grid]") {
+  GridOnly emu;
+  REQUIRE_FALSE(emu.has_domain());
+  REQUIRE(emu.get_num_local_cols() == 0);
+
+  const int gids[] = {3, 4};
+  const double lat[] = {-89.2, -89.2};
+  const double lon[] = {0.5, 1.5};
+  const double area[] = {1e-5, 1e-5};
+  EmulatorGridDesc desc{0, 360, 180, 2, 64800, gids, lat, lon, area};
+  emu.set_grid_data(desc);
+
+  REQUIRE(emu.has_domain());
+  REQUIRE(emu.get_num_local_cols() == 2);
+  REQUIRE(emu.get_num_global_cols() == 64800);
+  REQUIRE(emu.get_nx() == 360);
+
+  std::vector<int> got_ids(2);
+  std::vector<double> got_lat(2), got_lon(2), mask(2), frac(2);
+  emu.get_local_col_gids(got_ids.data());
+  emu.get_cols_latlon(got_lat.data(), got_lon.data());
+  emu.get_cols_mask_frac(mask.data(), frac.data());
+  REQUIRE(got_ids == std::vector<int>{3, 4});
+  REQUIRE(got_lat[1] == -89.2);
+  REQUIRE(got_lon[1] == 1.5);
+  REQUIRE(mask == std::vector<double>{1.0, 1.0});
+  REQUIRE(frac == mask);
+}
+
+TEST_CASE("The grid cannot change once coupling is set up",
+          "[emulator][grid]") {
+  GridOnly emu;
+  const int gids[] = {1, 2};
+  const double lat[] = {0.0, 0.0};
+  const double lon[] = {0.0, 1.0};
+  const double area[] = {1.0, 1.0};
+  EmulatorGridDesc desc{0, 2, 1, 2, 2, gids, lat, lon, area};
+  emu.set_grid_data(desc);
+
+  std::vector<double> x2i(2 * 1, 0.0), i2x(2 * 1, 0.0);
+  emu.set_coupler_field_lists("Sa_z", "Si_t");
+  CouplingDesc cpl{x2i.data(), i2x.data(), 1, 1, 2};
+  emu.setup_coupling(cpl);
+
+  REQUIRE_THROWS_WITH(emu.set_grid_data(desc),
+                      Catch::Contains("after setup_coupling"));
+}
+
+TEST_CASE("A grid descriptor with columns and no coordinates is refused",
+          "[emulator][grid]") {
+  GridOnly emu;
+  const int gids[] = {1};
+  EmulatorGridDesc desc{0, 1, 1, 1, 1, gids, nullptr, nullptr, nullptr};
+  REQUIRE_THROWS_WITH(emu.set_grid_data(desc),
+                      Catch::Contains("null coordinate"));
+  REQUIRE_FALSE(emu.has_domain());
+}
+
 TEST_CASE("EmulatorRegistry get_mut throws for unknown name",
           "[emulator_registry]") {
   auto &reg = EmulatorRegistry::instance();

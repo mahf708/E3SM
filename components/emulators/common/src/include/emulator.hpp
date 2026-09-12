@@ -18,6 +18,7 @@
 #include "emulator_c_api.hpp"
 #include "field_list.hpp"
 #include "field_set.hpp"
+#include "horizontal_grid.hpp"
 
 namespace emulator {
 
@@ -67,7 +68,21 @@ public:
   int step_count() const { return m_step_count; }
   void print_info(std::ostream& os) const;
 
-  virtual void set_grid_data(const EmulatorGridDesc& grid) = 0;
+  // ---------------------------------------------------------------------------
+  // Grid
+  //
+  // A component's cells, as the coupler sees them: set once, before coupling,
+  // either by the component from its own grid file (set_domain) or by a
+  // caller that already has the decomposition (set_grid_data).  The getters
+  // below read it back for the cap, and a component that never set a grid
+  // reports zero cells rather than inventing coordinates.
+  // ---------------------------------------------------------------------------
+
+  /// Take the decomposition from a caller; mask and frac are 1 everywhere.
+  virtual void set_grid_data(const EmulatorGridDesc& grid);
+
+  bool has_domain() const { return m_has_domain; }
+  const grid::Domain &domain() const { return m_domain; }
 
   // ---------------------------------------------------------------------------
   // Coupling
@@ -118,16 +133,27 @@ public:
   }
 
 
-  // Optionally: virtual accessors if Fortran needs them
-  virtual int get_num_local_cols() const = 0;
-  virtual int get_num_global_cols() const = 0;
-  virtual int get_nx() const = 0;
-  virtual int get_ny() const = 0;
-  virtual void get_local_col_gids(int* gids) const = 0;
-  virtual void get_cols_latlon(double* lat, double* lon) const = 0;
-  virtual void get_cols_area(double* area) const = 0;
+  // What the cap reads back to build the gsMap and the MCT domain.
+  virtual int get_num_local_cols() const;
+  virtual int get_num_global_cols() const;
+  virtual int get_nx() const;
+  virtual int get_ny() const;
+  virtual void get_local_col_gids(int* gids) const;
+  virtual void get_cols_latlon(double* lat, double* lon) const;
+  virtual void get_cols_area(double* area) const;
+  /// Mask and frac for the MCT domain; see grid::Domain for the rule.
+  virtual void get_cols_mask_frac(double* mask, double* frac) const;
 
 protected:
+  /**
+   * @brief Set this rank's cells.
+   * @param nx, ny     the global logical shape (ny is 1 if unstructured)
+   * @param num_global the global cell count
+   * @throws std::logic_error once coupling is set up: the attribute vectors
+   *         were sized from the old domain
+   */
+  void set_domain(grid::Domain domain, int nx, int ny, std::size_t num_global);
+
   /// The fields this component exchanges; none by default.
   virtual CouplingFields coupling_fields() const { return {}; }
 
@@ -156,6 +182,12 @@ protected:
 private:
   void pull_imports();
   void push_exports();
+
+  grid::Domain m_domain;
+  int m_nx = 0;
+  int m_ny = 0;
+  std::size_t m_num_global = 0;
+  bool m_has_domain = false;
 
   fields::FieldList m_import_list;
   fields::FieldList m_export_list;

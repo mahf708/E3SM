@@ -26,19 +26,19 @@ namespace emulator {
  * - AI model integration via configurable inference backends
  * - MCT interface for CIME integration
  *
- * Currently assumes a structured lat-lon grid. Grid dimensions (nx, ny)
- * are read from atm_in and used to compute the total global column count
- * as nx * ny. Lat/lon coordinates are stored and passed to MCT in degrees.
+ * The grid comes from the SCRIP file named by `grid_file` in atm_in, split
+ * into contiguous blocks over the component's ranks.  The atmosphere covers
+ * every cell, so its domain mask and frac are 1.
  *
  * ## Lifecycle
  * 1. Constructor creates EmulatorAtm with ATM_COMP type
- * 2. create_instance() sets MPI, comp_id, parses config for grid dims
- * 3. set_grid_data() sets spatial decomposition (optional override)
- * 4. set_coupler_field_lists() and setup_coupling() (both in Emulator) bind
+ * 2. create_instance() sets MPI and comp_id, reads atm_in, and loads the
+ *    grid from `grid_file` (or a caller provides it with set_grid_data())
+ * 3. set_coupler_field_lists() and setup_coupling() (both in Emulator) bind
  *    the coupler's attribute vectors to this component's fields
- * 6. initialize() loads model and reads initial conditions
- * 7. run() executes time steps (import -> inference -> export)
- * 8. finalize() cleans up resources
+ * 4. initialize() loads model and reads initial conditions
+ * 5. run() executes time steps (import -> inference -> export)
+ * 6. finalize() cleans up resources
  */
 class EmulatorAtm : public Emulator {
 public:
@@ -50,29 +50,20 @@ public:
   // =========================================================================
 
   /**
-   * @brief Set MPI communicator, component ID, and run settings.
+   * @brief Set MPI communicator, component ID and run settings, and read
+   *        atm_in.
+   *
+   * atm_in is `key: value` lines.  `grid_file` names a SCRIP file, read and
+   * split over the communicator's ranks.  `nx` / `ny` without a `grid_file`
+   * are refused: dimensions with no coordinates are how this component used
+   * to report latitude 0 on every cell, which the coupler's grid check
+   * rejects.
    */
   void create_instance(int comm, int comp_id,
                        const std::string &input_file,
                        const std::string &log_file,
                        int run_type, int start_ymd, int start_tod);
 
-  /**
-   * @brief Set grid decomposition data from driver.
-   */
-  void set_grid_data(const EmulatorGridDesc& grid) override;
-
-  // =========================================================================
-  // Accessors
-  // =========================================================================
-
-  int get_num_local_cols() const override { return m_num_local_cols; }
-  int get_num_global_cols() const override { return m_num_global_cols; }
-  int get_nx() const override { return m_nx; }
-  int get_ny() const override { return m_ny; }
-  void get_local_col_gids(int *gids) const override;
-  void get_cols_latlon(double *lat, double *lon) const override;
-  void get_cols_area(double *area) const override;
 
 protected:
   // Virtual methods from Emulator base
@@ -82,19 +73,6 @@ protected:
   void print_extra_info(std::ostream& os) const override {};
 
 private:
-  // =========================================================================
-  // Grid and decomposition
-  // =========================================================================
-  int m_nx = 0;                ///< Grid x-dimension
-  int m_ny = 0;                ///< Grid y-dimension
-  int m_num_local_cols = 0;    ///< Local columns on this rank
-  int m_num_global_cols = 0;   ///< Total global columns
-  std::vector<int> m_col_gids; ///< Global IDs for local columns
-  std::vector<double> m_lat;   ///< Latitude [degrees]
-  std::vector<double> m_lon;   ///< Longitude [degrees]
-  std::vector<double> m_area;  ///< Cell areas
-
-
   // =========================================================================
   // Configuration
   // =========================================================================
