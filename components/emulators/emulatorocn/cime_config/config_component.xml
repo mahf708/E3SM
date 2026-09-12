@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+
+<definitions_variables>
+
+  <entry id="COMP_OCN">
+     <type>char</type>
+     <valid_values>emulatorocn</valid_values>
+     <default_value>emulatorocn</default_value>
+     <group>case_comp</group>
+     <file>env_case.xml</file>
+     <desc>Name of ocn component</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_MODE">
+    <type>char</type>
+    <valid_values>ACTIVE,NULL</valid_values>
+    <default_value>ACTIVE</default_value>
+    <values>
+      <value compset="_EMULATOROCN">ACTIVE</value>
+      <value grid="oi%null">NULL</value>
+    </values>
+    <group>build_component_emulatorocn</group>
+    <file>env_build.xml</file>
+    <desc>mode for emulatorocn model, NULL means emulatorocn is turned off</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_EMULATOR">
+    <type>char</type>
+    <valid_values>SamudrACE-E3SMv3</valid_values>
+    <default_value>SamudrACE-E3SMv3</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Which checkpoint family the ocean emulator drives.  Selects the
+      channel table the component looks the checkpoint's layout up in, and so
+      must match the checkpoint EMULATOROCN_MODEL_FILE was traced from.
+      Written to ocn_in as 'emulator'.
+      SamudrACE-E3SMv3 : the ocean half of the coupled emulator -- Samudra on
+                         the 180x360 Gaussian grid, 19 depth levels, 5 day
+                         step</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_MODEL_FILE">
+    <type>char</type>
+    <default_value>UNSET</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Path to the traced ocean model the inference backend loads, handed
+      to the backend verbatim.  A relative path is resolved against
+      DIN_LOC_ROOT.  UNSET writes no model path, which is only usable with
+      EMULATOROCN_INFERENCE_BACKEND=stub.  Written to ocn_in as
+      'inference.model_path'.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_IC_FILE">
+    <type>char</type>
+    <default_value>UNSET</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Path to the ocean emulator's initial-condition file, which also
+      carries the static inputs and the per-channel masks.  A relative path is
+      resolved against DIN_LOC_ROOT.  UNSET writes no path, which is only
+      usable with EMULATOROCN_INFERENCE_BACKEND=stub or with a state source
+      injected by a test.  Written to ocn_in as 'ic_file'.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_INFERENCE_BACKEND">
+    <type>char</type>
+    <valid_values>stub,python,libtorch</valid_values>
+    <default_value>stub</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Which inference backend runs the checkpoint.  Written to ocn_in as
+      'inference.backend'.
+      stub     : no model; a deterministic placeholder, for plumbing tests
+      python   : the model is driven through an embedded Python interpreter
+      libtorch : the traced model is loaded by libtorch directly</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_INFERENCE_DEVICE">
+    <type>char</type>
+    <default_value>cpu</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Device the inference backend runs on: 'cpu', 'cuda', or 'cuda:N' for
+      a particular GPU.  Must match how the model was traced.  The libtorch
+      backend aborts rather than falling back to the CPU if CUDA is asked for
+      and unavailable.  Written to ocn_in as 'inference.device'.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_FORCING_SOURCE">
+    <type>char</type>
+    <valid_values>atm_raw,coupler</valid_values>
+    <default_value>atm_raw</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Where the ocean emulator's ten atmospheric forcing channels come
+      from.  This is the single largest control on how the coupled pair
+      behaves.  Written to ocn_in as 'forcing_source'.
+      atm_raw : the reference path -- the atmosphere emulator's own generated
+                channels, interval-averaged and passed through unconverted.
+                Requires an emulated atmosphere; the component falls back to
+                'coupler', once and loudly, if none is publishing.
+      coupler : rebuilt from E3SM's merged coupler fields, which discards the
+                emulator's turbulent fluxes for bulk formulae and hands the
+                ocean only the open-water share.  This is what an EAM or
+                EAMxx atmosphere can offer, but it is a reconstruction: over
+                125 days it costs 6.96 K vs 4.72 K of sea surface error.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_NAMELIST_OPTS">
+    <type>char</type>
+    <default_value></default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>EMULATOROCN-specific namelist settings, as a whitespace-separated
+      list of key=value.  Applied after the xml variables above and before
+      user_nl_emulatorocn, so a user_nl line still wins.  An unrecognized key
+      is an error; see user_nl_emulatorocn for the valid keys.</desc>
+  </entry>
+
+  <description>
+    <desc compset="_EMULATOROCN">EMULATOROCN:</desc>
+  </description>
+
+  <help>
+    =========================================
+    EMULATOROCN naming conventions
+    =========================================
+  </help>
+
+</definitions_variables>

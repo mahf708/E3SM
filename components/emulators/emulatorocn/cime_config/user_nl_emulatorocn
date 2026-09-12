@@ -1,0 +1,111 @@
+!----------------------------------------------------------------------------------
+! Users should add all user specific configuration changes below in the form of
+!
+!   setting = new_value          ! or, equivalently, "setting: new_value"
+!
+! EMULATOROCN does not read a Fortran namelist.  Its configuration is a
+! line-oriented "key: value" file, ocn_in, written into RUNDIR by buildnml.
+! Bare keys are read by the component; keys prefixed "inference." are read by
+! the inference layer and passed on to the backend.
+!
+! An unrecognized key here is a HARD ERROR at ./case.setup, not a warning --
+! a misspelt forcing_source silently running on the default is exactly the
+! failure this component refuses to repeat.  Any "inference.*" key is accepted
+! (the backends own their own options), but one that the C++ layer does not
+! name is reported as a passthrough so a typo is still visible.
+!
+! Several of these are normally set with xml variables instead, which is the
+! preferred route because they are then visible to ./xmlquery:
+!
+!   ./xmlchange EMULATOROCN_EMULATOR=SamudrACE-E3SMv3
+!   ./xmlchange EMULATOROCN_FORCING_SOURCE=atm_raw
+!   ./xmlchange EMULATOROCN_MODEL_FILE=/path/to/samudra_ocn_traced_cuda.pt
+!   ./xmlchange EMULATOROCN_IC_FILE=/path/to/samudra_ocn_ic.nc
+!   ./xmlchange EMULATOROCN_INFERENCE_BACKEND=libtorch
+!   ./xmlchange EMULATOROCN_INFERENCE_DEVICE=cuda
+!
+! A line below wins over the xml variable it duplicates.
+!
+!----------------------------------------------------------------------------------
+! Component settings (read by OceanConfig)
+!----------------------------------------------------------------------------------
+!
+! emulator = SamudrACE-E3SMv3
+!     Which checkpoint family's channel table to use.  Must match the
+!     checkpoint the traced model came from.  Normally set with
+!     EMULATOROCN_EMULATOR.
+!
+! forcing_source = atm_raw
+!     Where the ocean's ten atmospheric forcing channels come from, and the
+!     single largest control on how the coupled pair behaves.
+!       atm_raw : the reference path.  The atmosphere emulator's own generated
+!                 channels, interval-averaged and handed over unconverted --
+!                 both halves come from one checkpoint, so the channels the
+!                 atmosphere writes are name for name and sign for sign the
+!                 channels the ocean reads.  Needs an emulated atmosphere; with
+!                 none publishing the component falls back to 'coupler' once,
+!                 loudly.
+!       coupler : rebuilt from E3SM's merged coupler fields.  The driver has
+!                 discarded the emulator's turbulent fluxes for bulk formulae
+!                 and passes only the open-water share, so recovering a
+!                 whole-cell flux means dividing by an open-water fraction that
+!                 is unbounded as ice closes, and the shortwave must be split
+!                 into up and down with an assumed albedo.  This is what an EAM
+!                 or EAMxx atmosphere can offer, so it has to work, but it is a
+!                 reconstruction: over 125 days it costs 6.96 K of sea surface
+!                 error against 4.72 K for atm_raw.
+!     Both paths accumulate every coupling step whichever is selected, so the
+!     cost of the reconstruction stays measurable from inside a run.
+!
+! precip_scale = 1.0
+!     Multiplier on both precipitation channels.  The checkpoint settles this:
+!     Samudra's normalization mean for surface_precipitation_rate is kg/m2/s,
+!     so dividing by the density of fresh water would hand the network a
+!     thousandth of the precipitation.  Only change it for a checkpoint that
+!     really wants a depth rate.
+!
+! interpolate_state = true
+!     Blend between the two emulator brackets so the coupler sees a continuous
+!     surface.  false holds the newest emulator state flat for its whole
+!     (five-day) step, which arrives at the coupler as a discontinuity.
+!
+! ic_file = ''
+!     Initial-condition file; also carries the static inputs and the
+!     per-channel masks.  Normally set with EMULATOROCN_IC_FILE.
+!
+! verbose = false
+!     Per-interval reporting from the component and the backend.
+!
+! compare_forcing_paths = true
+!     Log the channel-by-channel atm_raw vs coupler comparison every emulator
+!     interval.  This is the only place in a run where the cost of the
+!     coupler's flux reconstruction is visible.
+!
+!----------------------------------------------------------------------------------
+! Inference settings (read by InferenceConfig through the "inference." prefix)
+!----------------------------------------------------------------------------------
+!
+! inference.backend = stub
+!     stub, python or libtorch.  Normally set with
+!     EMULATOROCN_INFERENCE_BACKEND.
+!
+! inference.model_path = ''
+!     The traced model, handed to the backend verbatim.  Normally set with
+!     EMULATOROCN_MODEL_FILE.
+!
+! inference.device = cpu
+!     cpu, cuda, or cuda:N.  Must match how the model was traced.  The libtorch
+!     backend aborts rather than silently falling back to the CPU.  Normally
+!     set with EMULATOROCN_INFERENCE_DEVICE.
+!
+! inference.dtype = float32        ! libtorch only
+! inference.num_threads = 0        ! libtorch only; 0 leaves the torch default
+! inference.verbose = false        ! forced on by the component's own verbose
+!
+! inference.python_path = ''       ! python only; ':'-separated sys.path entries
+! inference.python_factory = create_emulator   ! python only
+! inference.python_add_cwd = true  ! python only
+!
+!     Any other "inference.*" key is passed through to the backend as an
+!     option, so a Python emulator can grow settings without a C++ change.
+!----------------------------------------------------------------------------------

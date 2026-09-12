@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+
+"""Build runtime configuration for EMULATOROCN.
+
+The ocean emulator does not read a Fortran namelist.  OceanConfig::from_file
+and InferenceConfig::from_file both parse the same line-oriented
+`key: value` file -- the component reads the bare keys, the inference layer
+reads the same file through an `inference.` prefix -- so this writes one
+`ocn_in` of that shape carrying both halves.
+
+Precedence, lowest to highest: the component's own compiled-in defaults (we
+restate them here so `ocn_in` is a complete record of the run), the xml
+variables, EMULATOROCN_NAMELIST_OPTS, then user_nl_emulatorocn.
+"""
+
+import logging
+import os
+import sys
+
+_CIMEROOT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "..", "..", "..", "..", "cime",
+)
+sys.path.append(os.path.join(_CIMEROOT, "scripts", "Tools"))
+
+from standard_script_setup import *  # noqa: F401,F403,E402
+from CIME.case import Case  # noqa: E402
+from CIME.utils import expect, safe_copy  # noqa: E402
+from CIME.buildnml import parse_input  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Keys OceanConfig::from_file acts on, in the order they are written.
+# Anything not in this list and not prefixed `inference.` is discarded by
+# both parsers, so it is refused below rather than written out.
+_COMPONENT_KEYS = [
+    "emulator",
+    "forcing_source",
+    "precip_scale",
+    "interpolate_state",
+    "ic_file",
+    "verbose",
+    "compare_forcing_paths",
+]
+
+_INFERENCE_PREFIX = "inference."
+
+# Keys the C++ inference layer names explicitly.  Anything else under the
+# `inference.` prefix lands in InferenceConfig::options and is passed through
+# to the backend on purpose, so it is allowed -- but flagged, since a typo in
+# one of these would look exactly like a deliberate passthrough option.
+_INFERENCE_KEYS = [
+    "inference.backend",
+    "inference.model_path",
+    "inference.model",
+    "inference.input",
+    "inference.output",
+    "inference.input_channels",
+    "inference.output_channels",
+    "inference.verbose",
+    # options acted on by the shipped backends
+    "inference.device",
+    "inference.dtype",
+    "inference.num_threads",
+    "inference.python_path",
+    "inference.python_factory",
+    "inference.python_add_cwd",
+]
+
+# OceanConfig::to_bool is case sensitive and takes only these spellings.
+_BOOL_TRUE = ("true", ".true.", "1", "T", "yes")
+_BOOL_FALSE = ("false", ".false.", "0", "F", "no")
+
+_BOOL_KEYS = ("interpolate_state", "verbose", "compare_forcing_paths")
+
+_UNSET = ("", "unset", "UNSET", "none", "NONE")
+
+
+def _is_valid_key(key):
+    return key in _COMPONENT_KEYS or key.startswith(_INFERENCE_PREFIX)
+
+
+def _valid_key_help():
+    return (
+        "Valid component keys: {}. Inference-layer keys are any key "
+        "prefixed '{}' (for example {}); an unrecognized 'inference.*' key "
+        "is passed through to the backend rather than refused.".format(
+            ", ".join(_COMPONENT_KEYS),
+            _INFERENCE_PREFIX,
+            ", ".join(_INFERENCE_KEYS[:4]),
+        )
+    )
+
+
+def _check_key(key, origin):
+    """Refuse a key neither parser reads.
+
+    The Fortran predecessor silently dropped these, so a misspelt
+    forcing_source -- the setting that decides how the ocean is forced --
+    would run on the default with no warning at all.
+    """
+    expect(
+        _is_valid_key(key),
+        "unrecognized emulatorocn configuration key '{}' in {}. {}".format(
+            key, origin, _valid_key_help()
+        ),
+    )
+    if key.startswith(_INFERENCE_PREFIX) and key not in _INFERENCE_KEYS:
+        logger.warning(
+            "emulatorocn: '%s' (from %s) is not a key the C++ inference layer "
+            "names; it will be passed through to the backend as an option. "
+            "Check the spelling if that is not what you meant.",
+            key,
+            origin,
+        )
+
+
+def _normalize(key, value):
+    """Spell a value the way the component's parser expects it.
+
+    OceanConfig::to_bool is case sensitive and forcing_source is compared
+    exactly, so 'True' or 'ATM_RAW' would abort at run time.  Accept them and
+    write out the spelling that works rather than failing on a case.
+    """
+    if key in _BOOL_KEYS:
+        lowered = value.strip().lower()
+        if lowered in [s.lower() for s in _BOOL_TRUE]:
+            return "true"
+        if lowered in [s.lower() for s in _BOOL_FALSE]:
+            return "false"
+    elif key in ("forcing_source", "inference.backend"):
+        return value.strip().lower()
+    return value
+
+
+def _check_value(key, value, origin):
+    """Catch the value errors that would otherwise abort inside init."""
+    if key == "forcing_source":
+        expect(
+            value in ("coupler", "atm_raw"),
+            "emulatorocn forcing_source must be 'coupler' or 'atm_raw', got "
+            "'{}' (from {})".format(value, origin),
+        )
+    elif key == "precip_scale":
+        try:
+            scale = float(value)
+        except ValueError:
+            expect(
+                False,
+                "emulatorocn precip_scale must be a number, got '{}' "
+                "(from {})".format(value, origin),
+            )
+        expect(
+            scale > 0.0,
+            "emulatorocn precip_scale must be positive, got '{}' "
+            "(from {})".format(value, origin),
+        )
+    elif key in _BOOL_KEYS:
+        expect(
+            value in _BOOL_TRUE + _BOOL_FALSE,
+            "emulatorocn {} must be a boolean ({}), got '{}' (from {})".format(
+                key, "/".join(("true", "false")), value, origin
+            ),
+        )
+
+
+def _set(values, key, value, origin):
+    """Validate and record one setting."""
+    _check_key(key, origin)
+    value = _normalize(key, value)
+    _check_value(key, value, origin)
+    values[key] = value
+
+
+def _resolve_path(path, din_loc_root):
+    """A relative input path is taken relative to DIN_LOC_ROOT."""
+    if path and not os.path.isabs(path) and din_loc_root:
+        return os.path.join(din_loc_root, path)
+    return path
+
+
+def _defaults():
+    """OceanConfig's and InferenceConfig's own compiled-in defaults.
+
+    Restated so ocn_in records the whole configuration rather than only what
+    was changed -- the forcing source in particular should never have to be
+    inferred from the absence of a line.
+    """
+    return {
+        "emulator": "SamudrACE-E3SMv3",
+        "forcing_source": "atm_raw",
+        "precip_scale": "1.0",
+        "interpolate_state": "true",
+        "verbose": "false",
+        "compare_forcing_paths": "true",
+        "inference.backend": "stub",
+        "inference.device": "cpu",
+    }
+
+
+def _apply_xml(values, case):
+    """Overlay the per-case xml variables."""
+    din_loc_root = case.get_value("DIN_LOC_ROOT")
+    origin = "xml variables"
+
+    xml_to_key = [
+        ("EMULATOROCN_EMULATOR", "emulator"),
+        ("EMULATOROCN_FORCING_SOURCE", "forcing_source"),
+        ("EMULATOROCN_INFERENCE_BACKEND", "inference.backend"),
+        ("EMULATOROCN_INFERENCE_DEVICE", "inference.device"),
+    ]
+    for xml_id, key in xml_to_key:
+        value = case.get_value(xml_id)
+        if value is not None and str(value).strip() not in _UNSET:
+            _set(values, key, str(value).strip(), origin)
+
+    for xml_id, key in (
+        ("EMULATOROCN_IC_FILE", "ic_file"),
+        ("EMULATOROCN_MODEL_FILE", "inference.model_path"),
+    ):
+        value = case.get_value(xml_id)
+        if value is not None and str(value).strip() not in _UNSET:
+            _set(
+                values,
+                key,
+                _resolve_path(str(value).strip(), din_loc_root),
+                origin,
+            )
+
+
+def _apply_opts(values, opts):
+    """Apply EMULATOROCN_NAMELIST_OPTS: whitespace-separated key=value."""
+    if not opts:
+        return
+    for item in opts.split():
+        expect(
+            "=" in item,
+            "EMULATOROCN_NAMELIST_OPTS entry '{}' is not key=value".format(item),
+        )
+        key, value = item.split("=", 1)
+        _set(
+            values,
+            key.strip(),
+            value.strip().strip("'\""),
+            "EMULATOROCN_NAMELIST_OPTS",
+        )
+
+
+def _apply_user_nl(values, user_nl):
+    """Apply user_nl_emulatorocn, highest precedence.
+
+    Accepts both `key: value` (the form the component reads) and `key = value`
+    (what a user coming from any other E3SM component will type).
+    """
+    if not os.path.exists(user_nl):
+        return
+    with open(user_nl, encoding="utf-8") as fd:
+        for lineno, raw in enumerate(fd, start=1):
+            line = raw.split("!")[0].split("#")[0].strip()
+            if not line:
+                continue
+            # Split on the first ':' or '=', whichever comes first, so that a
+            # value like 'cuda:0' or a Windows-ish path survives.
+            positions = [line.find(sep) for sep in (":", "=")]
+            positions = [p for p in positions if p > 0]
+            expect(
+                positions,
+                "cannot parse line {} of {}: '{}' is not 'key: value'".format(
+                    lineno, user_nl, line
+                ),
+            )
+            cut = min(positions)
+            key = line[:cut].strip()
+            value = line[cut + 1:].strip().strip("'\"")
+            if not value:
+                # The component skips an empty value, so an empty line here
+                # would be a silent no-op.  Say so instead.
+                expect(
+                    False,
+                    "line {} of {} sets '{}' to nothing; the component "
+                    "ignores an empty value".format(lineno, user_nl, key),
+                )
+            _set(values, key, value, "{}:{}".format(user_nl, lineno))
+
+
+def _write_ocn_in(values, output_file):
+    """Write the settings as the line-oriented file both parsers read."""
+    component = [k for k in _COMPONENT_KEYS if k in values]
+    inference = sorted(
+        k for k in values if k.startswith(_INFERENCE_PREFIX)
+    )
+    leftover = sorted(
+        set(values) - set(component) - set(inference)
+    )
+    expect(not leftover, "emulatorocn: unwritten keys {}".format(leftover))
+
+    with open(output_file, "w", encoding="utf-8") as fd:
+        fd.write("# EMULATOROCN configuration -- generated by buildnml.\n")
+        fd.write("# Edit user_nl_emulatorocn or the EMULATOROCN_* xml\n")
+        fd.write("# variables, not this file: it is rewritten on setup.\n")
+        fd.write("#\n")
+        fd.write("# Line-oriented 'key: value'; '#' and '!' start a comment.\n")
+        fd.write("# Bare keys are read by OceanConfig, 'inference.' keys by\n")
+        fd.write("# the inference layer.\n")
+        for key in component:
+            fd.write("{}: {}\n".format(key, values[key]))
+        if inference:
+            fd.write("\n")
+            for key in inference:
+                fd.write("{}: {}\n".format(key, values[key]))
+
+    logger.info("Generated EMULATOROCN configuration: %s", output_file)
+    return output_file
+
+
+def _create_ocn_in(case, caseroot, confdir, inst_string):
+    """Resolve every setting and write ocn_in<inst_string>."""
+    values = _defaults()
+    _apply_xml(values, case)
+    _apply_opts(values, case.get_value("EMULATOROCN_NAMELIST_OPTS") or "")
+    _apply_user_nl(
+        values, os.path.join(caseroot, "user_nl_emulatorocn" + inst_string)
+    )
+
+    # EMULATOROCN_MODE is deliberately not written: OceanConfig has no
+    # off switch, so emitting one would be a key no parser reads -- which is
+    # indistinguishable, in the file, from a setting that works.
+    if str(case.get_value("EMULATOROCN_MODE")).upper() == "NULL":
+        logger.warning(
+            "emulatorocn: EMULATOROCN_MODE=NULL, but the component has no "
+            "namelist off switch; it is honoured by the build only."
+        )
+
+    if values.get("inference.backend") != "stub":
+        for key, xml_id in (
+            ("inference.model_path", "EMULATOROCN_MODEL_FILE"),
+            ("ic_file", "EMULATOROCN_IC_FILE"),
+        ):
+            if key not in values:
+                logger.warning(
+                    "emulatorocn: inference.backend is '%s' but %s is unset, "
+                    "so no '%s' is written; the run will fail in init.",
+                    values["inference.backend"],
+                    xml_id,
+                    key,
+                )
+
+    return _write_ocn_in(
+        values, os.path.join(confdir, "ocn_in{}".format(inst_string))
+    )
+
+
+def buildnml(case, caseroot, compname):
+    """ build the namelist """
+    if compname != "emulatorocn":
+        raise AttributeError(
+            f"Expected compname 'emulatorocn', got '{compname}'"
+        )
+
+    rundir = case.get_value("RUNDIR")
+    ninst = case.get_value("NINST_OCN")
+    if ninst is None:
+        ninst = case.get_value("NINST")
+
+    confdir = os.path.join(
+        caseroot, "Buildconf", compname + "conf")
+    if not os.path.isdir(confdir):
+        os.makedirs(confdir)
+
+    # The traced model and the initial condition are absolute paths outside
+    # inputdata, so listing them here would send check_input_data off to the
+    # E3SM data server for files it cannot have.  Drop any stale list.
+    data_list_path = os.path.join(
+        caseroot, "Buildconf", "emulatorocn.input_data_list")
+    if os.path.exists(data_list_path):
+        os.remove(data_list_path)
+
+    for inst_counter in range(1, ninst + 1):
+        inst_string = ""
+        if ninst > 1:
+            inst_string = "_{:04d}".format(inst_counter)
+
+        rpointer = "rpointer.ocn"
+        rp_src = os.path.join(rundir, rpointer)
+        rp_dst = os.path.join(rundir, rpointer + inst_string)
+        if os.path.isfile(rp_src) and not os.path.isfile(rp_dst):
+            safe_copy(rp_src, rp_dst)
+
+        config_file = _create_ocn_in(
+            case, caseroot, confdir, inst_string)
+
+        if os.path.isdir(rundir):
+            filename = "ocn_in"
+            if inst_string:
+                filename = f"ocn_in{inst_string}"
+            safe_copy(config_file, os.path.join(rundir, filename))
+
+
+def _main_func():
+    caseroot = parse_input(sys.argv)
+    with Case(caseroot) as case:
+        buildnml(case, caseroot, "emulatorocn")
+
+
+if __name__ == "__main__":
+    _main_func()
