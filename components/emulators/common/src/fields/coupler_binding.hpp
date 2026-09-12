@@ -79,6 +79,9 @@ enum class Need {
 struct FieldSpec {
   std::string name; ///< The coupler's name for it, e.g. "Sa_tbot"
   Need need = Need::Required;
+  /// Units, e.g. "K".  Unused by the MCT seam; the C++ coupler's registry
+  /// refuses a field without them (see RegistryAdapter).
+  std::string units = {};
 };
 
 /**

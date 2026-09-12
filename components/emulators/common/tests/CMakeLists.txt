@@ -34,6 +34,11 @@ add_executable(test_fields test_fields.cpp)
 target_link_libraries(test_fields PRIVATE emulator_common Catch2)
 add_test(NAME fields_tests COMMAND test_fields)
 
+# Test for RegistryAdapter: the same fields through the C++ coupler API
+add_executable(test_registry_adapter test_registry_adapter.cpp)
+target_link_libraries(test_registry_adapter PRIVATE emulator_common Catch2)
+add_test(NAME registry_adapter_tests COMMAND test_registry_adapter)
+
 # Test for FpeGuard, which every ML backend wraps its model calls in
 add_executable(test_fpe_guard test_fpe_guard.cpp)
 target_link_libraries(test_fpe_guard PRIVATE emulator_common Catch2)
