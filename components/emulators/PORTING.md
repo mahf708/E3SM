@@ -379,6 +379,28 @@ cmake --build build-torch --parallel 16 && (cd build-torch && ctest)
 with torch, to write the tiny traced modules the backend tests load. Without
 one the libtorch test is skipped rather than failing the build.
 
+> **Do not point `EMULATOR_ENABLE_PYTHON` at a venv.** Embedding a virtualenv
+> interpreter fails at `Py_Initialize` with
+> `Fatal Python error: Failed to import encodings module`, because the venv's
+> prefix has no stdlib; setting `PYTHONHOME` to `sys.base_prefix` gets the
+> interpreter up and then loses the venv's `site-packages`, so numpy is
+> missing instead. Use a real install — on Perlmutter
+> `/opt/cray/pe/python/3.12.12/bin/python3.12` has numpy 2.3.5 and the backend
+> tests pass against it. The fixture interpreter (`EMULATOR_TORCH_PYTHON`) is
+> a *subprocess*, not embedded, so a venv is fine there.
+
+### Four standalone configurations, all green
+
+| configuration | result |
+|---|---|
+| bare | 16 of 18 |
+| `+netcdf` | 17 of 19 |
+| `+python` (system interpreter) | 17 of 19 |
+| `+libtorch` (CPU 2.6 and CUDA 2.10, the latter on an A100 node) | 17 of 19 |
+
+In every case the only failures are `test_ekat_yaml` and
+`test_coupler_driver`.
+
 ### Two tests fail on this branch, and did before this work
 
 `test_ekat_yaml` (SEGFAULT) and `test_coupler_driver` are in the WIP coupler
