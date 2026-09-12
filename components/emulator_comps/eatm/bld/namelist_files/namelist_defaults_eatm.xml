@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+
+<?xml-stylesheet type="text/xsl" href="namelist_defaults.xsl"?>
+
+<namelist_defaults>
+
+<!--
+Values to use by default for creation of EATM model namelists.
+The element names are the same as the corresponding namelist
+variables.  Values that depend on the model configuration use
+attributes to express the dependency.
+
+The default filenames are given relative to the root directory
+for the EATM data in the E3SM distribution
+-->
+
+<!-- Default eatm namelist -->
+
+<do_eatm>.true.</do_eatm>
+
+<!-- Emulator atm domain file (relative to DIN_LOC_ROOT) -->
+<filename_eatm atm_grid="gauss180x360" >share/meshes/gaussian_180x360_latlon.scrip.20260127.nc</filename_eatm>
+
+<!-- Which emulator's channel layout to drive; set with ./xmlchange EATM_EMULATOR -->
+<eatm_emulator>ACE2-EAMv3</eatm_emulator>
+
+<eatm_model_device>gpu</eatm_model_device>
+<eatm_pass_forcing>.false.</eatm_pass_forcing>
+<eatm_legacy_surface>.false.</eatm_legacy_surface>
+<eatm_surface_layer>near_surface</eatm_surface_layer>
+<eatm_cap_shum>.true.</eatm_cap_shum>
+<eatm_rng_seed>0</eatm_rng_seed>
+<eatm_rng_per_step>.false.</eatm_rng_per_step>
+<eatm_ref_height>10.0</eatm_ref_height>
+<eatm_sw_diurnal>.true.</eatm_sw_diurnal>
+<eatm_icefrac_from_ocn>.false.</eatm_icefrac_from_ocn>
+<eatm_frzprec_units>kg/m2/s</eatm_frzprec_units>
+<eatm_ts_from_ocn>.true.</eatm_ts_from_ocn>
+<eatm_iradsw>1</eatm_iradsw>
+
+<!--
+Attribution switches: each reverts one answer-changing fix back to the
+behaviour at 23dd0c1b97 so a single executable can measure what it is worth.
+Diagnostic use only; see eatm/REVIEW.md #73.
+-->
+<eatm_land_deficit>.true.</eatm_land_deficit>
+<eatm_solin_window>.true.</eatm_solin_window>
+<eatm_clock_align>.true.</eatm_clock_align>
+<eatm_flux_interval_mean>.true.</eatm_flux_interval_mean>
+<eatm_autoregress_state>.true.</eatm_autoregress_state>
+
+<!--
+Traced TorchScript model and matching initial condition, per emulator.
+
+These are absolute paths outside DIN_LOC_ROOT because neither the checkpoints
+nor their traced form are distributed with E3SM inputdata yet.  Override in
+user_nl_eatm.  TODO: stage a blessed copy under $DIN_LOC_ROOT and switch these
+to inputdata-relative paths.
+-->
+<eatm_model_file emulator="ACE2-EAMv3"
+  >/global/cfs/cdirs/e3sm/anolan/ACE2-E3SMv3/ace_traced_cuda.pt</eatm_model_file>
+<eatm_ic_file emulator="ACE2-EAMv3"
+  >/global/cfs/cdirs/e3sm/anolan/ACE2-E3SMv3/initial_conditions/1971010100_time_1.nc</eatm_ic_file>
+
+<!--
+SamudrACE-E3SMv3 has no blessed traced model yet: produce one with
+  components/emulator_comps/eatm/tools/trace_samudrace_atmosphere.sh
+and point eatm_model_file / eatm_ic_file at its output in user_nl_eatm.
+-->
+
+</namelist_defaults>
