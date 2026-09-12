@@ -109,3 +109,8 @@
 !     Any other "inference.*" key is passed through to the backend as an
 !     option, so a Python emulator can grow settings without a C++ change.
 !----------------------------------------------------------------------------------
+
+! mesh_file -- SCRIP mesh describing this component's grid.
+!   Normally set with ./xmlchange EMULATOROCN_MESH_FILE=... rather than here.
+!   The MCT cap reads it to build the gsMap and the domain.
+! mesh_file = '$DIN_LOC_ROOT/share/meshes/gaussian_180x360_latlon.scrip.20260127.nc'

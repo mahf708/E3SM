@@ -428,10 +428,12 @@ API and fail identically at the branch point. Everything else passes.
 
 **Not done**
 
-- **A compset.** Neither `emulatoratm` nor `emulatorocn` has a
-  `config_compsets.xml` or a `COMPSETS_SPEC_FILE` entry, so neither appears in
-  `query_config` and **there is no way to `create_newcase` with the C++
-  components yet.** This is the single remaining blocker to running one.
+- **A scientifically meaningful compset.** `EX2000-EMULOCN` (emulated ocean
+  under a stub atmosphere) and `EX2000-EMULATM-EMULOCN` (the emulated pair)
+  now exist, and a case can be created, set up and built. But nothing forces
+  the ocean in the first, and `EmulatorAtm::init_impl`/`run_impl` are still
+  stubs in the second, so both are plumbing tests. They are what the Fortran
+  caps needed in order to be compiled inside E3SM at all.
 - **The Fortran MCT shim** (`ocn_comp_mct.F90` + `ocn_f2c`). `emulatoratm` has
   a template; the C++ side already exposes what it needs
   (`accumulate_coupler_forcing`, `accumulate_raw_forcing`, `set_model_time`,
@@ -440,8 +442,21 @@ API and fail identically at the branch point. Everything else passes.
   writes netCDF yet. This is where SCORPIO belongs.
 - **An off switch.** `OceanConfig` has no equivalent of `do_eocn`, so
   `EMULATOROCN_MODE=NULL` affects only the build.
-- **Bit-comparison against the Fortran.** The point of keeping both trees. Not
-  possible until the MCT shim and a compset land.
+- **Bit-comparison against the Fortran.** The point of keeping both trees.
+  Now unblocked — a compset and the MCT cap both exist — and it is the next
+  thing to do.
+- **Moving the coupler-path reconstructions to where they belong.** The
+  open-water un-weighting, the stress un-weighting and the shortwave up/down
+  split are hard-coded module parameters in the ocean's MCT cap. They belong
+  in `CouplerForcingSource`, which is the type that exists to hold exactly
+  those reconstructions — but that needs its interface to take net shortwave
+  and an ice fraction rather than `FSDS`/`FSUS`, and the three knobs to become
+  `OceanConfig` fields. Today the values are logged at init so a run at least
+  records the choice, which is not the same as being able to change it.
+- **A mesh-file namelist key.** The cap reads `mesh_file` out of `ocn_in`, but
+  `buildnml` does not write it and refuses an unrecognised `user_nl` key, so
+  it has to be appended to `RUNDIR/ocn_in` by hand. One entry in
+  `_COMPONENT_KEYS` plus an `EMULATOROCN_MESH_FILE` xml variable fixes it.
 - **EICE**, and the atmosphere's side of the side channel — `emulatoratm` is
   still a skeleton, so `atm_raw` has no producer in the C++ build and falls
   back to `coupler`.
@@ -493,6 +508,15 @@ has a `config_machines.xsd` without `BATCHED_BUILD` and a
 `GenericXML.write(force_write=True)` that stats a file it has not written
 yet. It is not compset-specific — a plain `F2010` case fails the same way,
 which is the cheap way to confirm it is not your change.
+
+**`emulator_common` did not compile inside E3SM at all.** It included
+`moab/iMOAB.h` unconditionally and linked a MOAB target only the standalone
+build creates, so the first case ever created with a C++ emulator component
+died on `fatal error: moab/iMOAB.h: No such file or directory`. Fixed:
+`EMULATOR_HAVE_MOAB` now follows E3SM's `USE_MOAB` in the integrated build —
+false for an MCT-driver case, which is what these components run in — and the
+resolution is printed at configure time. This is the class of bug a compset
+exists to find.
 
 **The newer cime defaults `COMP_INTERFACE` to `moab`, and the Fortran
 emulator components only have MCT caps.** A case built that way segfaults in

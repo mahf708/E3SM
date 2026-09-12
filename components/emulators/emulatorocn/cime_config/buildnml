@@ -39,6 +39,7 @@ _COMPONENT_KEYS = [
     "precip_scale",
     "interpolate_state",
     "ic_file",
+    "mesh_file",
     "verbose",
     "compare_forcing_paths",
 ]
@@ -216,6 +217,7 @@ def _apply_xml(values, case):
 
     for xml_id, key in (
         ("EMULATOROCN_IC_FILE", "ic_file"),
+        ("EMULATOROCN_MESH_FILE", "mesh_file"),
         ("EMULATOROCN_MODEL_FILE", "inference.model_path"),
     ):
         value = case.get_value(xml_id)
