@@ -21,6 +21,12 @@ if(EMULATOR_ENABLE_PYTHON)
   )
 endif()
 
+if(EMULATOR_ENABLE_LIBTORCH)
+  list(APPEND EMULATOR_COMMON_CXX_SOURCES
+    inference/libtorch_inference_backend.cpp
+  )
+endif()
+
 set(EMULATOR_COMMON_F90_SOURCES
   emulator_f2c_api.F90
   emulator_handle.F90
@@ -66,4 +72,12 @@ if(EMULATOR_ENABLE_PYTHON)
   # PYTHONPATH.  Anything the user names in `inference.python_path` still wins.
   target_compile_definitions(emulator_common PRIVATE
     EMULATOR_PYTHON_PACKAGE_DIR="${EMULATOR_PYTHON_PACKAGE_DIR}")
+endif()
+
+if(EMULATOR_ENABLE_LIBTORCH)
+  target_compile_definitions(emulator_common PUBLIC EMULATOR_ENABLE_LIBTORCH)
+  # PUBLIC because TORCH_LIBRARIES carries the ABI flag libtorch was built
+  # with (-D_GLIBCXX_USE_CXX11_ABI) on its interface, and every translation
+  # unit that ends up in the same binary has to agree with it.
+  target_link_libraries(emulator_common PUBLIC "${TORCH_LIBRARIES}")
 endif()

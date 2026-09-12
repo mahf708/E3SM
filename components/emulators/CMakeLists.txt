@@ -64,8 +64,18 @@ endif()
 # sys.path entry so a run does not have to set PYTHONPATH.
 set(EMULATOR_PYTHON_PACKAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/common/python")
 
+# The LibTorch backend is the other opt-in: it runs a TorchScript module
+# directly, which is what the traced ACE / Samudra checkpoints are.  Point
+# CMAKE_PREFIX_PATH (or Torch_DIR) at a libtorch install to enable it.
+option(EMULATOR_ENABLE_LIBTORCH
+  "Build the LibTorch inference backend (needs a libtorch install)" OFF)
+
+if(EMULATOR_ENABLE_LIBTORCH)
+  find_package(Torch REQUIRED)
+endif()
+
 message(STATUS "Emulator inference: MPI=${EMULATOR_HAVE_MPI} "
-  "python=${EMULATOR_ENABLE_PYTHON}")
+  "python=${EMULATOR_ENABLE_PYTHON} libtorch=${EMULATOR_ENABLE_LIBTORCH}")
 
 # The python package's own unit tests need an interpreter with numpy and
 # nothing else, whether or not the embedded backend was built.

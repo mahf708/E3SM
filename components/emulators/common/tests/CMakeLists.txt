@@ -63,3 +63,82 @@ if(Python3_EXECUTABLE AND NOT EMULATOR_NUMPY_MISSING)
     ENVIRONMENT
       "PYTHONPATH=${EMULATOR_PYTHON_PACKAGE_DIR}:${CMAKE_CURRENT_SOURCE_DIR}/python")
 endif()
+
+# Test for the LibTorch backend
+#
+# The fixtures are TorchScript archives, and only Python can write one
+# (torch.jit.save has no C++ equivalent), so they are generated at build time
+# by an interpreter that has torch.  That interpreter is not necessarily the
+# one E3SM was configured with -- on a cluster it is usually a venv -- so it
+# can be named explicitly:
+#
+#   -DEMULATOR_TORCH_PYTHON=/path/to/venv/bin/python
+#
+# If no such interpreter turns up, the test is simply not registered: a
+# missing test-fixture generator must not break somebody's build.
+#
+# The saving interpreter's torch and the libtorch this links against do not
+# have to be the same release, but they do have to agree: a TorchScript
+# archive from a much newer torch uses bytecode an older libtorch refuses to
+# load, and that shows up as a load failure in this test rather than as
+# anything subtle.  Matching the two is the easiest way to be sure.
+if(EMULATOR_ENABLE_LIBTORCH)
+  set(EMULATOR_TORCH_PYTHON "" CACHE FILEPATH
+    "Python interpreter with torch, used to write the TorchScript test fixtures")
+
+  set(EMULATOR_TORCH_PYTHON_FOUND "")
+  foreach(_torch_py_candidate
+      "${EMULATOR_TORCH_PYTHON}"
+      "${Python3_EXECUTABLE}"
+      "python3")
+    if(_torch_py_candidate AND NOT EMULATOR_TORCH_PYTHON_FOUND)
+      execute_process(COMMAND ${_torch_py_candidate} -c
+          "import torch; print(torch.__version__)"
+        RESULT_VARIABLE _torch_py_failed
+        OUTPUT_VARIABLE _torch_py_version
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+      if(NOT _torch_py_failed)
+        set(EMULATOR_TORCH_PYTHON_FOUND "${_torch_py_candidate}")
+        set(EMULATOR_TORCH_PYTHON_VERSION "${_torch_py_version}")
+      endif()
+    endif()
+  endforeach()
+
+  if(NOT EMULATOR_TORCH_PYTHON_FOUND)
+    message(STATUS "Emulator tests: no python with torch found, skipping the "
+      "libtorch backend test (it needs torch.jit.save to write its "
+      "fixtures). Set -DEMULATOR_TORCH_PYTHON=/path/to/python to enable it.")
+  else()
+    message(STATUS "Emulator tests: writing the TorchScript fixtures with "
+      "${EMULATOR_TORCH_PYTHON_FOUND} (torch ${EMULATOR_TORCH_PYTHON_VERSION}); "
+      "libtorch ${Torch_VERSION} has to be able to load what it saves")
+
+    set(EMULATOR_TORCH_FIXTURE_DIR ${CMAKE_CURRENT_BINARY_DIR}/torch_fixtures)
+    set(EMULATOR_TORCH_FIXTURES
+      ${EMULATOR_TORCH_FIXTURE_DIR}/libtorch_affine.pt
+      ${EMULATOR_TORCH_FIXTURE_DIR}/libtorch_tuple.pt
+      ${EMULATOR_TORCH_FIXTURE_DIR}/libtorch_channels.pt
+      ${EMULATOR_TORCH_FIXTURE_DIR}/libtorch_noise.pt)
+
+    add_custom_command(
+      OUTPUT ${EMULATOR_TORCH_FIXTURES}
+      COMMAND ${EMULATOR_TORCH_PYTHON_FOUND}
+              ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/make_libtorch_fixture.py
+              ${EMULATOR_TORCH_FIXTURE_DIR}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/make_libtorch_fixture.py
+      COMMENT "Writing the TorchScript test fixtures"
+      VERBATIM)
+    add_custom_target(libtorch_test_fixtures DEPENDS ${EMULATOR_TORCH_FIXTURES})
+
+    add_executable(test_inference_libtorch_backend
+      test_inference_libtorch_backend.cpp)
+    add_dependencies(test_inference_libtorch_backend libtorch_test_fixtures)
+    target_link_libraries(test_inference_libtorch_backend PRIVATE
+      emulator_common Catch2)
+    target_compile_definitions(test_inference_libtorch_backend PRIVATE
+      EMULATOR_TEST_TORCH_FIXTURE_DIR="${EMULATOR_TORCH_FIXTURE_DIR}")
+    add_test(NAME inference_libtorch_backend_tests
+      COMMAND test_inference_libtorch_backend)
+  endif()
+endif()
