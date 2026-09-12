@@ -576,6 +576,50 @@
       <mask>IcoswISC30E3r5</mask>
     </model_grid>
 
+    <!-- prognostic EAM over the emulated ocean -->
+    <model_grid alias="ne30pg2_gauss180x360" compset="_EOCN">
+      <grid name="atm">ne30np4.pg2</grid>
+      <grid name="lnd">ne30np4.pg2</grid>
+      <grid name="ocnice">gauss180x360</grid>
+      <grid name="rof">null</grid>
+      <grid name="glc">null</grid>
+      <grid name="wav">null</grid>
+      <mask>gauss180x360</mask>
+    </model_grid>
+
+    <!-- both halves of an emulated coupled system on one grid: the atmosphere
+         and ocean emulators share the 180x360 Gaussian grid, so every map
+         between them is the identity -->
+    <model_grid alias="gauss180x360_gauss180x360" compset="(EATM|XATM|SATM).*_EOCN">
+      <grid name="atm">gauss180x360</grid>
+      <grid name="lnd">gauss180x360</grid>
+      <grid name="ocnice">gauss180x360</grid>
+      <grid name="rof">null</grid>
+      <grid name="glc">null</grid>
+      <grid name="wav">null</grid>
+      <mask>gauss180x360</mask>
+    </model_grid>
+
+    <model_grid alias="gauss180x360_IcoswISC30E3r5" compset="(EATM|XATM|SATM)">
+      <grid name="atm">gauss180x360</grid>
+      <grid name="lnd">gauss180x360</grid>
+      <grid name="ocnice">IcoswISC30E3r5</grid>
+      <grid name="rof">JRA025</grid>
+      <grid name="glc">null</grid>
+      <grid name="wav">null</grid>
+      <mask>IcoswISC30E3r5</mask>
+    </model_grid>
+
+    <model_grid alias="gauss180x360_r05_IcoswISC30E3r5" compset="(EATM|XATM|SATM).+(DROF%CPLHIST|MOSART)">
+      <grid name="atm">gauss180x360</grid>
+      <grid name="lnd">r05</grid>
+      <grid name="ocnice">IcoswISC30E3r5</grid>
+      <grid name="rof">r05</grid>
+      <grid name="glc">null</grid>
+      <grid name="wav">null</grid>
+      <mask>IcoswISC30E3r5</mask>
+    </model_grid>
+
     <model_grid alias="TL319_WCAtl12to45E2r4" compset="(DATM|XATM|SATM)">
       <grid name="atm">TL319</grid>
       <grid name="lnd">TL319</grid>
@@ -3330,6 +3374,16 @@
       <desc>TL319 is JRA lat/lon grid:</desc>
     </domain>
 
+    <domain name="gauss180x360">
+      <nx>64800</nx>
+      <ny>1</ny>
+      <file grid="atm|lnd" mask="IcoswISC30E3r5">$DIN_LOC_ROOT/share/domains/domain.lnd.gauss180x360_IcoswISC30E3r5.20260128.nc</file>
+      <file grid="ice|ocn" mask="IcoswISC30E3r5">$DIN_LOC_ROOT/share/domains/domain.ocn.gauss180x360_IcoswISC30E3r5.20260128.nc</file>
+      <file grid="atm|lnd" mask="gauss180x360">/pscratch/sd/m/mahf708/eocn-inputdata/share/domains/domain.lnd.gauss180x360_gauss180x360.20260822.nc</file>
+      <file grid="ice|ocn" mask="gauss180x360">/pscratch/sd/m/mahf708/eocn-inputdata/share/domains/domain.ocn.gauss180x360_gauss180x360.20260822.nc</file>
+      <desc>gauss180x360 is an EATM ACE lat/lon grid:</desc>
+    </domain>
+
     <domain name="ERA5r025">
       <nx>1440</nx>
       <ny>721</ny>
@@ -3423,6 +3477,7 @@
     <domain name="ne30np4.pg2">
       <nx>21600</nx>
       <ny>1</ny>
+      <file grid="atm|lnd" mask="gauss180x360">/pscratch/sd/m/mahf708/eocn-inputdata/share/domains/domain.lnd.ne30pg2_gauss180x360.20260822.nc</file>
       <file grid="atm|lnd" mask="oEC60to30v3">$DIN_LOC_ROOT/share/domains/domain.lnd.ne30pg2_oEC60to30v3.200220.nc</file>
       <file grid="ice|ocn" mask="oEC60to30v3">$DIN_LOC_ROOT/share/domains/domain.ocn.ne30pg2_oEC60to30v3.200220.nc</file>
       <file grid="atm|lnd" mask="oARRM60to10">$DIN_LOC_ROOT/share/domains/domain.lnd.ne30pg2_ARRM60to10.200527.nc</file>
@@ -5785,6 +5840,50 @@
        <map name="ATM2LND_SMAPNAME">cpl/gridmaps/TL319/map_TL319_to_r05_trbilin.20240212.nc</map>
        <map name="LND2ATM_FMAPNAME">cpl/gridmaps/TL319/map_r05_to_TL319_traave.20240212.nc</map>
        <map name="LND2ATM_SMAPNAME">cpl/gridmaps/TL319/map_r05_to_TL319_traave.20240212.nc</map>
+    </gridmap>
+
+    <gridmap atm_grid="ne30np4.pg2" ocn_grid="gauss180x360">
+      <map name="ATM2OCN_FMAPNAME">/pscratch/sd/m/mahf708/eocn-inputdata/cpl/gridmaps/ne30pg2/map_ne30pg2_to_gauss180x360_traave.20260822.nc</map>
+      <!-- The bilinear state/vector map needs nearest-neighbour extrapolation at
+           the poles.  ne30pg2 cell centres stop at |lat| = 88.94, so plain
+           bilinear leaves the two outermost Gaussian rows in each hemisphere
+           (552 cells at |lat| = 89.2366) unmapped.  ESMF's ignore_unmapped flag
+           then zeroes them, a2x_ox arrives at seq_flux_atmocn with
+           zbot = rbot = 0, and the flux kernel's log(zbot/zref) and division
+           by rbot poison xao_ox on the polar ocean cells.  Mapping that back
+           conservatively lands it on the four 88.94 atm columns, where EAM
+           dies in the microphysics.  The 20260822b map is built with
+           extrap_method neareststod and covers every destination cell. -->
+      <map name="ATM2OCN_SMAPNAME">/pscratch/sd/m/mahf708/eocn-inputdata/cpl/gridmaps/ne30pg2/map_ne30pg2_to_gauss180x360_trbilin.20260822b.nc</map>
+      <map name="ATM2OCN_VMAPNAME">/pscratch/sd/m/mahf708/eocn-inputdata/cpl/gridmaps/ne30pg2/map_ne30pg2_to_gauss180x360_trbilin.20260822b.nc</map>
+      <!-- Built from a source grid masked to ocean cells only.  An unmasked
+           map averages Gaussian land cells into every coastal ne30pg2 cell,
+           and the atm/ocn flux kernel never writes those cells
+           (seq_flux_mct.F90:1553 skips them), so the mapped xao fields carry
+           whatever was there.  It reaches EAM as Faxx_* and surfaces as a
+           negative absolute temperature in the microphysics. -->
+      <map name="OCN2ATM_FMAPNAME">/pscratch/sd/m/mahf708/eocn-inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360ocn_to_ne30pg2_traave.20260822.nc</map>
+      <map name="OCN2ATM_SMAPNAME">/pscratch/sd/m/mahf708/eocn-inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360ocn_to_ne30pg2_traave.20260822.nc</map>
+    </gridmap>
+
+    <gridmap atm_grid="gauss180x360" ocn_grid="IcoswISC30E3r5">
+      <map name="ATM2OCN_FMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_IcoswISC30E3r5_traave.20260128.nc</map>
+      <map name="ATM2OCN_SMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_IcoswISC30E3r5-nomask_trbilin.20260128.nc</map>
+      <map name="ATM2OCN_VMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_IcoswISC30E3r5_trbilin.20260128.nc</map>
+      <map name="OCN2ATM_FMAPNAME">cpl/gridmaps/gauss180x360/map_IcoswISC30E3r5_to_gauss180x360_traave.20260128.nc</map>
+      <map name="OCN2ATM_SMAPNAME">cpl/gridmaps/gauss180x360/map_IcoswISC30E3r5_to_gauss180x360_traave.20260128.nc</map>
+    </gridmap>
+
+    <gridmap atm_grid="gauss180x360" lnd_grid="r05">
+       <map name="ATM2LND_FMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20260128.nc</map>
+       <map name="ATM2LND_SMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20260128.nc</map>
+       <map name="LND2ATM_FMAPNAME">cpl/gridmaps/gauss180x360/map_r05_to_gauss180x360_traave.20260128.nc</map>
+       <map name="LND2ATM_SMAPNAME">cpl/gridmaps/gauss180x360/map_r05_to_gauss180x360_traave.20260128.nc</map>
+    </gridmap>
+
+    <gridmap atm_grid="gauss180x360" rof_grid="r05">
+       <map name="ATM2ROF_FMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20260128.nc</map>
+       <map name="ATM2ROF_SMAPNAME">cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20260128.nc</map>
     </gridmap>
 
     <gridmap atm_grid="ERA5r025" ocn_grid="IcoswISC30E3r5">

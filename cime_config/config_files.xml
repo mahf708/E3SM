@@ -126,6 +126,7 @@
     <type>char</type>
     <values>
       <value component="datm"                        >$SRCROOT/components/data_comps/datm</value>
+      <value component="eatm"                        >$SRCROOT/components/emulator_comps/eatm/</value>
       <value component="satm"                        >$SRCROOT/components/stub_comps/satm</value>
       <value component="xatm"                        >$SRCROOT/components/xcpl_comps/xatm</value>
       <value component="eam"                         >$SRCROOT/components/eam/</value>
@@ -177,6 +178,7 @@
       <value component="dice"                        >$SRCROOT/components/data_comps/dice</value>
       <value component="sice"                        >$SRCROOT/components/stub_comps/sice</value>
       <value component="xice"                        >$SRCROOT/components/xcpl_comps/xice</value>
+      <value component="eice"                        >$SRCROOT/components/emulator_comps/eice/</value>
       <value component="mpassi"                      >$SRCROOT/components/mpas-seaice</value>
       <value component="cice"                        >$SRCROOT/components/cice</value>
     </values>
@@ -193,6 +195,7 @@
       <value component="docn"                         >$SRCROOT/components/data_comps/docn</value>
       <value component="socn"                         >$SRCROOT/components/stub_comps/socn</value>
       <value component="xocn"                         >$SRCROOT/components/xcpl_comps/xocn</value>
+      <value component="eocn"                         >$SRCROOT/components/emulator_comps/eocn/</value>
       <value component="mpaso"                        >$SRCROOT/components/mpas-ocean</value>
     </values>
     <group>case_comps</group>
@@ -267,9 +270,11 @@
       <value component="drv"      >$COMP_ROOT_DIR_CPL/cime_config/config_compsets.xml</value>
       <value component="eam"      >$COMP_ROOT_DIR_ATM/cime_config/config_compsets.xml</value>
       <value component="scream"   >$COMP_ROOT_DIR_ATM/cime_config/config_compsets.xml</value>
+      <value component="eatm"     >$COMP_ROOT_DIR_ATM/cime_config/config_compsets.xml</value>
       <value component="elm"      >$COMP_ROOT_DIR_LND/cime_config/config_compsets.xml</value>
       <value component="cice"     >$COMP_ROOT_DIR_ICE/cime_config/config_compsets.xml</value>
       <value component="mpaso"    >$COMP_ROOT_DIR_OCN/cime_config/config_compsets.xml</value>
+      <value component="eocn"     >$COMP_ROOT_DIR_OCN/cime_config/config_compsets.xml</value>
       <value component="mali"     >$COMP_ROOT_DIR_GLC/cime_config/config_compsets.xml</value>
       <value component="mpassi"   >$COMP_ROOT_DIR_ICE/cime_config/config_compsets.xml</value>
       <value component="mosart"   >$COMP_ROOT_DIR_ROF/cime_config/config_compsets.xml</value>

@@ -345,6 +345,7 @@
     </environment_variables>
     <environment_variables compiler="gnu">
       <env name="MOAB_ROOT">$SHELL{if [ -z "$MOAB_ROOT" ]; then echo /global/cfs/cdirs/e3sm/software/moab/gnu; else echo "$MOAB_ROOT"; fi}</env>
+      <env name="FTorch_ROOT">$SHELL{if [ -z "$FTorch_ROOT" ]; then echo /global/cfs/cdirs/e3sm/anolan/FTorch_v1.0.0-pytorch_v2.8.0; else echo "$FTorch_ROOT"; fi}</env>
     </environment_variables>
     <environment_variables compiler="nvidia" DEBUG="TRUE">
       <env name="MOAB_ROOT">$SHELL{if [ -z "$MOAB_ROOT" ]; then echo /global/cfs/cdirs/e3sm/software/moab/nvidia-debug; else echo "$MOAB_ROOT"; fi}</env>
@@ -533,6 +534,7 @@
     </environment_variables>
     <environment_variables compiler="gnugpu">
       <env name="MOAB_ROOT">$SHELL{if [ -z "$MOAB_ROOT" ]; then echo /global/cfs/cdirs/e3sm/software/moab/gnugpu ; else echo "$MOAB_ROOT"; fi}</env>
+      <env name="FTorch_ROOT">$SHELL{if [ -z "$FTorch_ROOT" ]; then echo /global/cfs/cdirs/e3sm/software/FTorch/FTorch_v1.1.0+libtorch_2.10.0+cuda_12.9; else echo "$FTorch_ROOT"; fi}</env>
     </environment_variables>
     <environment_variables compiler="nvidiagpu">
       <env name="MOAB_ROOT">$SHELL{if [ -z "$MOAB_ROOT" ]; then echo /global/cfs/cdirs/e3sm/software/moab/nvidiagpu; else echo "$MOAB_ROOT"; fi}</env>
