@@ -31,13 +31,17 @@ void Emulator::initialize() {
   m_initialized = true;
 }
 
-void Emulator::run(int dt) {
+void Emulator::run(int dt) { run(dt, coupling::ModelTime{}); }
+
+void Emulator::run(int dt, coupling::ModelTime now) {
   if (!m_initialized) {
     throw std::runtime_error("Emulator::run() called before initialize()");
   }
+  m_current_time = now;
   pull_imports();
   run_impl(dt);
   push_exports();
+  m_current_time = coupling::ModelTime{};
   m_step_count++;
 }
 

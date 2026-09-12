@@ -36,6 +36,13 @@ module emulator_f2c_api
          integer(c_int), value, intent(in) :: dt
       end subroutine emulator_run
 
+      ! One coupler step ending at (ymd, tod), from the driver's clock.
+      subroutine emulator_run_at(handle, dt, ymd, tod) bind(c)
+         import :: c_ptr, c_int
+         type(c_ptr), value, intent(in) :: handle
+         integer(c_int), value, intent(in) :: dt, ymd, tod
+      end subroutine emulator_run_at
+
       subroutine emulator_finalize(handle) bind(c)
          import :: c_ptr
          type(c_ptr), value, intent(in) :: handle

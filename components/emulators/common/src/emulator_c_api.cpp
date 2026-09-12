@@ -69,6 +69,12 @@ void emulator_run(void* handle, int dt) {
   guarded("emulator_run", emu, [&] { emu->run(dt); });
 }
 
+void emulator_run_at(void* handle, int dt, int ymd, int tod) {
+  auto* emu = static_cast<emulator::Emulator*>(handle);
+  guarded("emulator_run_at", emu,
+          [&] { emu->run(dt, emulator::coupling::ModelTime{ymd, tod}); });
+}
+
 void emulator_finalize(void* handle) {
   auto* emu = static_cast<emulator::Emulator*>(handle);
   guarded("emulator_finalize", emu, [&] { emu->finalize(); });

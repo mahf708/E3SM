@@ -19,6 +19,7 @@
 #include "field_list.hpp"
 #include "field_set.hpp"
 #include "horizontal_grid.hpp"
+#include "long_step_clock.hpp"
 
 namespace emulator {
 
@@ -56,6 +57,19 @@ public:
   // Lifecycle methods
   void initialize();
   void run(int dt);
+  /**
+   * @brief Run one coupler step ending at model time `now`.
+   *
+   * The time is the driver's, passed through rather than counted here: the
+   * driver can call run twice at one time, and a component that counted its
+   * own time would then be a step ahead for the rest of the run.
+   */
+  void run(int dt, coupling::ModelTime now);
+  /// The model time of the current run() call; unset (-1) outside one, or
+  /// if the caller did not give a time.
+  coupling::ModelTime current_time() const { return m_current_time; }
+  /// The run's start, as the driver gave it at creation; unset if not.
+  coupling::ModelTime start_time() const { return m_start_time; }
   void finalize();
 
   // Accessors
@@ -145,6 +159,8 @@ public:
   virtual void get_cols_mask_frac(double* mask, double* frac) const;
 
 protected:
+  void set_start_time(coupling::ModelTime start) { m_start_time = start; }
+
   /**
    * @brief Set this rank's cells.
    * @param nx, ny     the global logical shape (ny is 1 if unstructured)
@@ -182,6 +198,8 @@ protected:
 
   bool m_initialized = false;
   int m_step_count = 0;
+  coupling::ModelTime m_current_time;
+  coupling::ModelTime m_start_time;
 
 private:
   void pull_imports();
