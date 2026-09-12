@@ -12,6 +12,7 @@ set(EMULATOR_COMMON_CXX_SOURCES
   fields/registry_adapter.cpp
   grid/horizontal_grid.cpp
   grid/scrip_reader.cpp
+  grid/global_gather.cpp
   coupling/restart_store.cpp
   coupling/long_step_clock.cpp
   coupling/interval_state.cpp

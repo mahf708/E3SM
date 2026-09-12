@@ -44,6 +44,11 @@ add_executable(test_grid test_grid.cpp)
 target_link_libraries(test_grid PRIVATE emulator_common Catch2)
 add_test(NAME grid_tests COMMAND test_grid)
 
+# Test for GlobalGather: one rank here, and EMULATOR_TEST_MPI_RANKS more
+add_executable(test_global_gather test_global_gather.cpp)
+target_link_libraries(test_global_gather PRIVATE emulator_common Catch2)
+emulator_add_mpi_test(global_gather_tests test_global_gather)
+
 # Test for the SCRIP reader: writes its own small files, and reads the real
 # 180x360 Gaussian grid where that file exists
 if(EMULATOR_ENABLE_NETCDF)

@@ -221,6 +221,25 @@ message(STATUS "Emulator inference: MPI=${EMULATOR_HAVE_MPI} "
 # The python package's own unit tests need an interpreter with numpy and
 # nothing else, whether or not the embedded backend was built.
 if(BUILD_EMULATOR_TESTS)
+  # MPI tests run on one rank by default, so they run wherever ctest does.
+  # Decompositions are only really exercised on several ranks, which needs a
+  # launcher that works where ctest runs (inside an allocation on a cluster).
+  set(EMULATOR_TEST_MPI_RANKS 0 CACHE STRING
+    "If greater than 1, also run MPI tests on this many ranks via MPIEXEC")
+  function(emulator_add_mpi_test name target)
+    add_test(NAME ${name} COMMAND ${target})
+    set_tests_properties(${name} PROPERTIES
+      ENVIRONMENT "MPICH_GPU_SUPPORT_ENABLED=0")
+    if(EMULATOR_TEST_MPI_RANKS GREATER 1)
+      add_test(NAME ${name}_np${EMULATOR_TEST_MPI_RANKS}
+        COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG}
+                ${EMULATOR_TEST_MPI_RANKS} ${MPIEXEC_PREFLAGS}
+                $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS})
+      set_tests_properties(${name}_np${EMULATOR_TEST_MPI_RANKS} PROPERTIES
+        ENVIRONMENT "MPICH_GPU_SUPPORT_ENABLED=0")
+    endif()
+  endfunction()
+
   if(NOT Python3_EXECUTABLE)
     find_package(Python3 QUIET COMPONENTS Interpreter)
   endif()
