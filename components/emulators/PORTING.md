@@ -1,9 +1,11 @@
 <!-- markdownlint-disable -->
 # Porting the emulator components to C++
 
-**Status:** in progress. The reusable layer and the ocean component's science
-are done and unit tested; the Fortran MCT shim, netCDF I/O and restart are
-not. See [What is done, and what is not](#what-is-done-and-what-is-not).
+**Status:** in progress. The reusable layer, the ocean component's science,
+the netCDF initial-condition reader and the restart seam are done and unit
+tested; the Fortran MCT shim and a compset are not, so the C++ ocean cannot
+yet be run from a case. See
+[What is done, and what is not](#what-is-done-and-what-is-not).
 
 ## Why there are two trees
 
@@ -161,6 +163,56 @@ defect and its header records it in full:
 `count()` exists so the footprints appear in a log line, which is how the
 discrepancy was eventually noticed.
 
+### `SideChannel` — `common/src/coupling/`
+
+Some things two emulated components must exchange have no coupler field at
+all. A traced ocean predicts a sea-ice fraction its own atmosphere half
+consumes and there is no `o2x` field for it; with a stub ice component the
+coupler has no ice fraction of its own either. And the ocean wants the
+atmosphere's *generated* flux channels rather than the coupler's
+reconstruction of them. `share/util/shr_emul_{ice,flux}_mod.F90` are the
+Fortran answer; this is the C++ one, as a named registry so that adding an
+exchange is a name rather than a file.
+
+It is worth being blunt about what it is: **a global, in-process channel that
+works only because every component of an E3SM executable shares an address
+space, and only when producer and consumer share a grid.** True for an
+emulated pair and nothing else. It is what you use while the coupler does not
+have the field, not a substitute for having one.
+
+Two checks its predecessor lacked. The grid *shape* is part of the contract,
+not just the point count — 4×3 and 3×4 agree on `npts`, and accepting that is
+how two components exchange transposed fields that are finite, in range and
+silently wrong. And publications are counted, so a consumer accumulates each
+one exactly once however many times the driver calls `run()` at a given model
+time.
+
+### `RestartStore` — `common/src/coupling/`
+
+An emulator component's restart is not its prognostic state alone. Three other
+things are live between coupler steps:
+
+- **both interpolation brackets** — keeping only the newest prediction
+  restarts the interpolation from a single state, so the coupler sees a
+  different surface for the rest of the interval;
+- **the flux accumulators and their sample counts** — a mid-interval restart
+  that forgets them drives the next emulator step with a partial interval
+  mean: no NaN, a few per cent wrong;
+- **the clock**, including the model time of the last advance, which keeps the
+  advance idempotent across the restart as well as within a run.
+
+`RestartTolerance` separates a field whose loss changes the answer from one a
+newer version of the component added, where an older restart genuinely does
+not have it. Absences come back as notes for the caller to log rather than as
+silence. A restart written by an emulator with a different channel count is
+refused rather than read as if the channels lined up.
+
+The test that matters runs a component past an emulator boundary and 37 coupler
+steps into the next interval, restarts a fresh component from the store, then
+steps both to the end of the interval asserting the surface matches at each of
+the remaining 203 steps. A single end-state comparison would miss a wrong
+bracket.
+
 ## The ocean component
 
 `emulatorocn/src/ocn.{hpp,cpp}` — `EmulatorOcn` is **orchestration only**. It
@@ -232,7 +284,7 @@ each wrong at some point:
 
 ### `OceanStateSource`
 
-An interface, not a netCDF call. The component's job is to assemble a state and
+An interface first, with a netCDF implementation behind it. The component's job is to assemble a state and
 drive a model; where the numbers came from is not its business. The payoff is
 that the entire coupling path — accumulate, step, blend, export — is unit
 testable with **no I/O library, no data file and no MPI launcher**, driven by a
@@ -347,42 +399,95 @@ API and fail identically at the branch point. Everything else passes.
 | `samudra_comp_mod.F90` (FTorch calls) | `common/src/inference/libtorch_inference_backend.*` |
 | `samudra_comp_mod.F90` (run loop) | `EmulatorOcn::run_impl` |
 | `eocn_comp_mod.F90` | `EmulatorOcn::init_impl` / `final_impl` |
-| `eocn_restart_mod.F90` | **not yet ported** — see below |
-| `eocnIO.F90` | **not ported, and should not be.** 77 KB of generic netCDF helpers copied from ELM; C++ should use SCORPIO or a thin reader behind `OceanStateSource` |
+| `eocn_restart_mod.F90` | `common/src/coupling/restart_state.*` + `EmulatorOcn::{save,load}_restart` (no file writer yet) |
+| `eocnIO.F90` | **not ported, and should not be.** 77 KB of generic netCDF helpers copied from ELM; replaced by `emulatorocn/src/netcdf_state_source.*` behind `OceanStateSource` |
+| `share/util/shr_emul_{flux,ice}_mod.F90` | `common/src/coupling/side_channel.*` |
 | `ocn_comp_mct.F90`, `ocn_cpl_indices.F90` | **not yet ported** |
 
 ## What is done, and what is not
 
 **Done and unit tested**
 
-- the five reusable types, including every failure path
+- the reusable types — channel table and registry, clock, flux accumulator,
+  state interpolator, mask set, side channel, restart seam — including every
+  failure path
 - the Samudra ocean channel table, registered by name
 - both forcing paths, their conversions, and the two-path comparison
-- the surface export, its land fill, its mask bounding and its periodic SSH slope
+- the surface export, its land fill, its mask bounding and its periodic SSH
+  slope
 - the component's lifecycle, cadence, idempotence guard and blending
-- the libtorch backend, against two libtorch versions, CPU and CUDA
+- restart: save and load, with a 203-step surface comparison across a restart
+- the netCDF initial-condition reader, verified bit-identical to python
+  against the real `samudra_ocn_ic_0_icemask.nc`
+- the libtorch backend, against libtorch 2.6.0+cpu and 2.10.0+cu128, CPU and
+  CUDA, on an A100 node
 - `FpeGuard` for both ML backends
+- CIME registration: `config_component.xml`, `buildnml`, `buildlib_cmake`,
+  `config_archive.xml`, a `user_nl` template, and the `config_files.xml`
+  entries
 
 **Not done**
 
+- **A compset.** Neither `emulatoratm` nor `emulatorocn` has a
+  `config_compsets.xml` or a `COMPSETS_SPEC_FILE` entry, so neither appears in
+  `query_config` and **there is no way to `create_newcase` with the C++
+  components yet.** This is the single remaining blocker to running one.
 - **The Fortran MCT shim** (`ocn_comp_mct.F90` + `ocn_f2c`). `emulatoratm` has
   a template; the C++ side already exposes what it needs
   (`accumulate_coupler_forcing`, `accumulate_raw_forcing`, `set_model_time`,
-  `surface()`).
-- **A netCDF `OceanStateSource`.** The interface is there and the in-memory
-  implementation is what the tests use; reading an actual initial condition is
-  the missing piece.
-- **Restart.** `FluxAccumulator` exposes its running sums and sample count and
-  `StateInterpolator` exposes both brackets, precisely so a restart writer can
-  round-trip them — there is a unit test for that round trip — but nothing
-  writes the file yet. The Fortran's `eocn_restart_mod.F90` is the spec.
-- **The side channel between components.** `share/util/shr_emul_flux_mod.F90`
-  carries the atmosphere's ten raw channels to the ocean through a shared
-  address space. Its C++ equivalent does not exist, so `atm_raw` currently has
-  no producer in the C++ build and falls back to `coupler`.
+  `surface()`, `save_restart`, `load_restart`).
+- **A restart file writer.** The seam and the round trip are tested; nothing
+  writes netCDF yet. This is where SCORPIO belongs.
+- **An off switch.** `OceanConfig` has no equivalent of `do_eocn`, so
+  `EMULATOROCN_MODE=NULL` affects only the build.
 - **Bit-comparison against the Fortran.** The point of keeping both trees. Not
-  possible until the MCT shim and netCDF reader land.
-- **EICE.** No C++ counterpart yet.
+  possible until the MCT shim and a compset land.
+- **EICE**, and the atmosphere's side of the side channel — `emulatoratm` is
+  still a skeleton, so `atm_raw` has no producer in the C++ build and falls
+  back to `coupler`.
+
+## Verified on hardware
+
+Run on this branch, on Perlmutter, 2026-09-12:
+
+- **Standalone unit tests on an A100 compute node** against CUDA libtorch
+  (2.10.0+cu128): 17 of 19 pass. The two failures are `test_ekat_yaml`
+  (SEGFAULT) and `test_coupler_driver`, both in the WIP coupler API and both
+  failing identically at the branch point.
+- **The same suite in four configurations** — bare, `+python`, `+libtorch`
+  (CPU 2.6.0), `+netcdf` — each with the same two pre-existing failures and
+  nothing else.
+- **A full E3SM build of the Fortran emulator compset**
+  (`E2000-EATM-EOCN-EICE` at `gauss180x360_gauss180x360`, pm-gpu): builds
+  successfully, which exercises the whole transplanted CIME and CMake path —
+  the component roots, the grid, the compset, `find_dep_packages.cmake`'s
+  conditional FTorch, and `build_model.cmake`'s FTorch/libtorch link. The
+  generated `eocn_in` resolves the transplanted defaults correctly, including
+  `eocn_forcing_source = 'atm_raw'`, the masked trace and the ice-mask initial
+  condition.
+
+### Two traps worth knowing before you try this
+
+**The `cime` submodule in a working tree may be older than the branch
+records.** If `create_newcase` dies with
+
+```
+FileNotFoundError: ... env_case.xml
+```
+
+or with `element BATCHED_BUILD: This element is not expected`, check
+`git -C cime rev-parse HEAD` against `git ls-tree HEAD cime`. An older cime
+has a `config_machines.xsd` without `BATCHED_BUILD` and a
+`GenericXML.write(force_write=True)` that stats a file it has not written
+yet. It is not compset-specific — a plain `F2010` case fails the same way,
+which is the cheap way to confirm it is not your change.
+
+**The newer cime defaults `COMP_INTERFACE` to `moab`, and the Fortran
+emulator components only have MCT caps.** A case built that way segfaults in
+`iMOAB_DefineTagStorage` on the first coupler step. `./xmlchange
+COMP_INTERFACE=mct`, then `./case.build --clean-all` and rebuild. Worth fixing
+properly by either giving the components MOAB caps or forcing the interface
+from their `config_component.xml`.
 
 ## Adding things
 
