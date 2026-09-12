@@ -12,3 +12,7 @@ add_test(NAME ace_channels_tests COMMAND test_ace_channels)
 add_executable(test_ace_surface test_ace_surface.cpp)
 target_link_libraries(test_ace_surface PRIVATE emulatoratm Catch2)
 add_test(NAME ace_surface_tests COMMAND test_ace_surface)
+
+add_executable(test_ace_surface_inputs test_ace_surface_inputs.cpp)
+target_link_libraries(test_ace_surface_inputs PRIVATE emulatoratm Catch2)
+add_test(NAME ace_surface_inputs_tests COMMAND test_ace_surface_inputs)

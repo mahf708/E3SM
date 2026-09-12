@@ -4,6 +4,7 @@ set(EMULATORATM_CXX_SOURCES
   src/atm.cpp
   src/ace_channels.cpp
   src/ace_surface.cpp
+  src/ace_surface_inputs.cpp
 )
 
 # In the full E3SM build, atm_comp_mct.F90 calls emulator_create.
