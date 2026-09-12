@@ -12,6 +12,7 @@ set(EMULATOR_COMMON_CXX_SOURCES
   coupling/state_interpolator.cpp
   coupling/mask_set.cpp
   coupling/side_channel.cpp
+  coupling/restart_state.cpp
   inference/tensor.cpp
   inference/fpe_guard.cpp
   inference/inference_config.cpp

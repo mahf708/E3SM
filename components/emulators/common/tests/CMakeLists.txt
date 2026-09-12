@@ -49,6 +49,12 @@ target_link_libraries(test_side_channel PRIVATE emulator_common)
 target_include_directories(test_side_channel PRIVATE ${CATCH2_INCLUDE_DIR})
 add_test(NAME side_channel_tests COMMAND test_side_channel)
 
+# Test for the restart seam
+add_executable(test_restart_state test_restart_state.cpp)
+target_link_libraries(test_restart_state PRIVATE emulator_common)
+target_include_directories(test_restart_state PRIVATE ${CATCH2_INCLUDE_DIR})
+add_test(NAME restart_state_tests COMMAND test_restart_state)
+
 # Test for the embedded-Python backend
 if(EMULATOR_ENABLE_PYTHON)
   add_executable(test_inference_python_backend test_inference_python_backend.cpp)
