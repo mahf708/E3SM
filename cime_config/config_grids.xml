@@ -590,7 +590,7 @@
     <!-- both halves of an emulated coupled system on one grid: the atmosphere
          and ocean emulators share the 180x360 Gaussian grid, so every map
          between them is the identity -->
-    <model_grid alias="gauss180x360_gauss180x360" compset="(EATM|XATM|SATM).*_EOCN">
+    <model_grid alias="gauss180x360_gauss180x360" compset="(EATM|XATM|SATM|EMULATORATM).*_(EOCN|EMULATOROCN)">
       <grid name="atm">gauss180x360</grid>
       <grid name="lnd">gauss180x360</grid>
       <grid name="ocnice">gauss180x360</grid>

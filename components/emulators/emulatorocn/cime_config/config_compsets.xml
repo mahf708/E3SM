@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+
+<compsets>
+
+  <help>
+    =========================================
+    Compsets for the C++ emulator ocean
+    =========================================
+
+    The compset longname is
+      TIME_ATM[%phys]_LND[%phys]_ICE[%phys]_OCN[%phys]_ROF[%phys]_GLC[%phys]_WAV[%phys]
+
+    These exist so that a case can be created with COMP_OCN=emulatorocn at
+    all.  Until then nothing in components/emulators had a compset, so the
+    C++ components could be built as libraries and never run.
+
+    Read the maturity note before using them:
+
+    EX2000-EMULOCN
+      An emulated ocean under a stub atmosphere.  Nothing forces the ocean,
+      so it advances on zero fluxes and the answer is not physical.  Its
+      purpose is to exercise everything around the science: the SCRIP read,
+      the gsMap and domain, the coupler's fraction checks, the import and
+      export loops, the emulator's own cadence and the blend.  That path had
+      never been run.
+
+    EX2000-EMULATM-EMULOCN
+      The emulated pair.  EmulatorAtm's init_impl and run_impl are still
+      stubs, so this too is a plumbing test rather than a science one -- but
+      it is the configuration the framework exists for, and it is the one to
+      bit-compare against E2000-EATM-EOCN-EICE (the validated Fortran) once
+      the atmosphere is real.
+  </help>
+
+  <compset>
+    <alias>EX2000-EMULOCN</alias>
+    <lname>2000_SATM_SLND_SICE_EMULATOROCN_SROF_SGLC_SWAV_SIAC_SESP</lname>
+  </compset>
+
+  <compset>
+    <alias>EX2000-EMULATM-EMULOCN</alias>
+    <lname>2000_EMULATORATM_SLND_SICE_EMULATOROCN_SROF_SGLC_SWAV_SIAC_SESP</lname>
+  </compset>
+
+</compsets>
