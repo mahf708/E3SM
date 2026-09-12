@@ -52,6 +52,12 @@ if (STANDALONE_MODE)
   include(ExternalProject)
   set(MOAB_OPTIONS -G ${CMAKE_GENERATOR})
   set(MOAB_OPTIONS ${MOAB_OPTIONS} -DCMAKE_INSTALL_PREFIX=${PROJECT_BINARY_DIR})
+  # Pin the library directory.  MOAB uses GNUInstallDirs, which installs to
+  # lib64 on SUSE-family systems (Perlmutter among them), while the imported
+  # target above and link_directories below both expect lib.  Without this the
+  # build finishes MOAB and then fails every test target with "No rule to make
+  # target 'lib/libMOAB.a'" -- deterministically, however often it is rerun.
+  set(MOAB_OPTIONS ${MOAB_OPTIONS} -DCMAKE_INSTALL_LIBDIR=lib)
   set(MOAB_OPTIONS ${MOAB_OPTIONS} -DBUILD_SHARED_LIBS=OFF)
   set(MOAB_OPTIONS ${MOAB_OPTIONS} -DENABLE_MPI=ON)
   set(MOAB_OPTIONS ${MOAB_OPTIONS} -DENABLE_FORTRAN=OFF)
