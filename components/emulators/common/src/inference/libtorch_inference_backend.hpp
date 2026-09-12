@@ -32,6 +32,11 @@ namespace inference {
  *   - `dtype`       `float32` (default) or `float64`: the precision the
  *                   *module's* parameters were saved in.
  *   - `num_threads` intra-op thread count; 0 (default) leaves torch alone.
+ *   - `jit_optimize` let TorchScript re-optimize the graph after its first
+ *                   calls (default false).  Faster when warm, but the
+ *                   optimized graph's float32 results differ from the first
+ *                   calls', so a restarted run does not reproduce the
+ *                   continuous one.  Process-wide.
  *   - `seed`        for a stochastic model: reseed torch's generators before
  *                   every forward pass from (seed, step), where the step is
  *                   what the component passed to set_step().  Unset (the

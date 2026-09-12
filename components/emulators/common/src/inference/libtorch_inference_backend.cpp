@@ -26,6 +26,7 @@
 #include <ATen/Parallel.h> // at::set_num_threads, at::get_num_threads
 #include <torch/cuda.h>
 #include <torch/script.h>
+#include <torch/csrc/jit/python/update_graph_executor_opt.h> // setGraphExecutorOptimize, plain C++
 #include <torch/utils.h> // torch::manual_seed
 
 #include "fpe_guard.hpp"
@@ -292,6 +293,15 @@ void LibTorchBackend::init_impl() {
   m_impl->device = parse_device(m_config.get("device", "cpu"));
   m_impl->dtype = parse_dtype(m_config.get("dtype", "float32"));
   m_impl->num_threads = m_config.get_int("num_threads", 0);
+
+  // TorchScript's profiling executor runs a module's first calls on the
+  // graph as traced and later calls on a re-optimized, fused graph, and the
+  // two do not give bit-identical float32 results.  A run and its restart
+  // then make their first inferences on different graphs, and the restart
+  // cannot be exact.  Off by default here; on is faster once warm.
+  // Process-wide: it is a global torch setting, not a per-module one.
+  const bool optimize = m_config.get_bool("jit_optimize", false);
+  torch::jit::setGraphExecutorOptimize(optimize);
 
   const std::string seed = m_config.get("seed");
   m_impl->seeded = !seed.empty();
