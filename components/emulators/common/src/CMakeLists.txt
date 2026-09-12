@@ -12,6 +12,9 @@ set(EMULATOR_COMMON_CXX_SOURCES
   fields/registry_adapter.cpp
   grid/horizontal_grid.cpp
   grid/scrip_reader.cpp
+  coupling/restart_store.cpp
+  coupling/long_step_clock.cpp
+  coupling/interval_state.cpp
   inference/tensor.cpp
   inference/fpe_guard.cpp
   inference/inference_config.cpp
@@ -58,6 +61,7 @@ target_include_directories(emulator_common PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/inference
   ${CMAKE_CURRENT_SOURCE_DIR}/fields
   ${CMAKE_CURRENT_SOURCE_DIR}/grid
+  ${CMAKE_CURRENT_SOURCE_DIR}/coupling
 )
 
 target_include_directories(emulator_common PUBLIC

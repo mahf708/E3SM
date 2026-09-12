@@ -52,6 +52,11 @@ if(EMULATOR_ENABLE_NETCDF)
   add_test(NAME scrip_reader_tests COMMAND test_scrip_reader)
 endif()
 
+# Test for the long-step primitives: clock, interval mean, brackets, restart
+add_executable(test_long_step test_long_step.cpp)
+target_link_libraries(test_long_step PRIVATE emulator_common Catch2)
+add_test(NAME long_step_tests COMMAND test_long_step)
+
 # Test for FpeGuard, which every ML backend wraps its model calls in
 add_executable(test_fpe_guard test_fpe_guard.cpp)
 target_link_libraries(test_fpe_guard PRIVATE emulator_common Catch2)
