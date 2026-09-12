@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 set(EMULATORATM_CXX_SOURCES
   src/atm.cpp
   src/ace_channels.cpp
+  src/ace_surface.cpp
 )
 
 # In the full E3SM build, atm_comp_mct.F90 calls emulator_create.

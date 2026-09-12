@@ -8,3 +8,7 @@ emulator_add_mpi_test(emulator_atm_tests test_emulator_atm)
 add_executable(test_ace_channels test_ace_channels.cpp)
 target_link_libraries(test_ace_channels PRIVATE emulatoratm Catch2)
 add_test(NAME ace_channels_tests COMMAND test_ace_channels)
+
+add_executable(test_ace_surface test_ace_surface.cpp)
+target_link_libraries(test_ace_surface PRIVATE emulatoratm Catch2)
+add_test(NAME ace_surface_tests COMMAND test_ace_surface)
