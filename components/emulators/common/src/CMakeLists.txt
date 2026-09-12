@@ -11,6 +11,7 @@ set(EMULATOR_COMMON_CXX_SOURCES
   coupling/flux_accumulator.cpp
   coupling/state_interpolator.cpp
   coupling/mask_set.cpp
+  coupling/side_channel.cpp
   inference/tensor.cpp
   inference/fpe_guard.cpp
   inference/inference_config.cpp

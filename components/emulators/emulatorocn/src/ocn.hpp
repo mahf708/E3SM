@@ -46,6 +46,7 @@
 #include "ocean_export.hpp"
 #include "ocean_forcing.hpp"
 #include "ocean_state_source.hpp"
+#include "side_channel.hpp"
 #include "state_interpolator.hpp"
 
 namespace emulator {
@@ -201,6 +202,19 @@ private:
   /// @brief Choose the forcing source for the interval that just closed.
   ocn::ForcingSource &select_forcing_source();
 
+  /**
+   * @brief Take the atmosphere emulator's published flux channels, if any.
+   *
+   * Polled here rather than pushed by the coupling layer so that the MCT
+   * shim does not have to know the side channel exists, and so a publication
+   * is accumulated exactly once however many times run() is called.
+   */
+  void poll_side_channels();
+
+  /// @brief Publish what an emulated atmosphere needs and cannot get from
+  ///        the coupler: the sea-ice fraction and the unmerged sea surface.
+  void publish_side_channels();
+
   /// @brief Log the two-path comparison, once per interval.
   void report_forcing_paths();
 
@@ -255,6 +269,13 @@ private:
   int m_inference_count = 0;
   std::string m_active_source = "none";
   bool m_warned_no_raw = false;
+
+  /// Publication counter last consumed, so one publication is accumulated
+  /// once even if the driver calls run() twice at the same model time.
+  int m_last_raw_publication = 0;
+  FieldSideChannel *m_atm_flux = nullptr; ///< in, may stay null
+  FieldSideChannel *m_ocn_ice = nullptr;  ///< out
+  std::vector<double> m_ice_publish;      ///< 2 * npts staging buffer
 };
 
 } // namespace emulator

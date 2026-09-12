@@ -230,6 +230,15 @@ void EmulatorOcn::init_impl() {
                                                        m_row_lat);
   m_surface.resize(npts());
 
+  // The atmosphere's channel is only read, so it is found rather than
+  // created: creating it here would let a consumer-only run look like a
+  // producer that has published nothing, which is a different thing.
+  m_atm_flux = SideChannelRegistry::instance().find(
+      side_channels::ATM_OCN_FLUX());
+  m_ocn_ice = &SideChannelRegistry::instance().get(
+      side_channels::OCN_ATM_ICE(), 2, m_nx, m_ny);
+  m_ice_publish.assign(2 * npts(), 0.0);
+
   // Build the backend last: it is the expensive step, and everything above
   // can fail on a configuration mistake that is cheaper to discover first.
   if (!m_backend) {
@@ -493,7 +502,45 @@ void EmulatorOcn::advance_emulator() {
   m_raw_forcing->reset();
 }
 
+void EmulatorOcn::poll_side_channels() {
+  if (!m_atm_flux) {
+    // Look again: the atmosphere may have been constructed after this ocean.
+    m_atm_flux = SideChannelRegistry::instance().find(
+        side_channels::ATM_OCN_FLUX());
+  }
+  if (!m_atm_flux ||
+      !m_atm_flux->available(ocn::FORCING_COUNT, m_nx, m_ny)) {
+    return;
+  }
+  // Accumulate each publication exactly once.  The driver may call run()
+  // more than once at one model time, and counting a publication twice
+  // would weight that step double in the interval mean.
+  if (m_atm_flux->publish_count() == m_last_raw_publication) {
+    return;
+  }
+  std::vector<double> channels(
+      static_cast<std::size_t>(ocn::FORCING_COUNT) * npts(), 0.0);
+  if (m_atm_flux->read(channels.data(), ocn::FORCING_COUNT, m_nx, m_ny)) {
+    m_raw_forcing->accumulate(channels.data());
+    m_last_raw_publication = m_atm_flux->publish_count();
+  }
+}
+
+void EmulatorOcn::publish_side_channels() {
+  if (!m_ocn_ice) {
+    return;
+  }
+  const std::size_t n = npts();
+  std::copy(m_surface.ifrac.begin(), m_surface.ifrac.end(),
+            m_ice_publish.begin());
+  std::copy(m_surface.sst.begin(), m_surface.sst.end(),
+            m_ice_publish.begin() + n);
+  m_ocn_ice->publish(m_ice_publish.data(), 2, m_nx, m_ny);
+}
+
 void EmulatorOcn::run_impl(int dt) {
+  poll_side_channels();
+
   const bool interval_closed = m_clock.tick(dt);
 
   // The driver may call run() more than once at one model time; an emulator
@@ -504,6 +551,8 @@ void EmulatorOcn::run_impl(int dt) {
 
   m_state.blend(m_clock.fraction(), m_blended.data());
   m_export->extract(m_blended.data(), m_masks, m_surface);
+
+  publish_side_channels();
 }
 
 void EmulatorOcn::final_impl() {

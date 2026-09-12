@@ -43,6 +43,12 @@ target_link_libraries(test_coupling_window PRIVATE emulator_common)
 target_include_directories(test_coupling_window PRIVATE ${CATCH2_INCLUDE_DIR})
 add_test(NAME coupling_window_tests COMMAND test_coupling_window)
 
+# Test for the in-process side channels
+add_executable(test_side_channel test_side_channel.cpp)
+target_link_libraries(test_side_channel PRIVATE emulator_common)
+target_include_directories(test_side_channel PRIVATE ${CATCH2_INCLUDE_DIR})
+add_test(NAME side_channel_tests COMMAND test_side_channel)
+
 # Test for the embedded-Python backend
 if(EMULATOR_ENABLE_PYTHON)
   add_executable(test_inference_python_backend test_inference_python_backend.cpp)
