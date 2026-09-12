@@ -268,11 +268,29 @@ if(BUILD_EMULATOR_TESTS)
 endif()
 
 # MOAB is how a component publishes its mesh to the coupler.  It is also a
-# long build, and nothing in the inference layer, the channel tables or the
-# coupling accumulators touches it -- so it can be switched off to get a
-# unit-test loop that takes seconds.  A coupled run always has it.
+# long build in standalone mode, and nothing in the inference layer, the
+# channel tables or the coupling accumulators touches it -- so it can be
+# switched off to get a unit-test loop that takes seconds.
 option(EMULATOR_ENABLE_MOAB "Build against MOAB" ON)
-set(EMULATOR_HAVE_MOAB ${EMULATOR_ENABLE_MOAB})
+
+if (STANDALONE_MODE)
+  # Standalone fetches and builds its own MOAB, so the option decides.
+  set(EMULATOR_HAVE_MOAB ${EMULATOR_ENABLE_MOAB})
+else()
+  # In the integrated build MOAB comes from E3SM, and only when E3SM
+  # actually has it: USE_MOAB is false for an MCT-driver case, and
+  # unconditionally including moab/iMOAB.h there fails with "No such file
+  # or directory" long before anything needs a mesh.
+  if (EMULATOR_ENABLE_MOAB AND USE_MOAB)
+    set(EMULATOR_HAVE_MOAB TRUE)
+  else()
+    set(EMULATOR_HAVE_MOAB FALSE)
+  endif()
+endif()
+
+message(STATUS "Emulator MOAB: requested=${EMULATOR_ENABLE_MOAB} "
+  "standalone=${STANDALONE_MODE} USE_MOAB=${USE_MOAB} "
+  "-> EMULATOR_HAVE_MOAB=${EMULATOR_HAVE_MOAB}")
 
 if (STANDALONE_MODE)
   find_package(MPI COMPONENTS C)

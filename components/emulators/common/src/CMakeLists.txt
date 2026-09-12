@@ -47,7 +47,13 @@ add_library(emulator_common
 
 if(EMULATOR_HAVE_MOAB)
   target_compile_definitions(emulator_common PUBLIC EMULATOR_HAVE_MOAB)
-  target_link_libraries(emulator_common PUBLIC MOAB)
+  if(STANDALONE_MODE)
+    target_link_libraries(emulator_common PUBLIC MOAB)
+  else()
+    # E3SM's own MOAB, found by components/cmake/find_dep_packages.cmake.
+    target_link_libraries(emulator_common PUBLIC ${MOAB_LIBRARIES})
+    target_include_directories(emulator_common PUBLIC ${MOAB_INCLUDE_DIRS})
+  endif()
 endif()
 target_compile_features(emulator_common PUBLIC cxx_std_20)
 
