@@ -162,6 +162,8 @@ void ConditionalSampling::initialize_impl()
   } else {
     m_diagnostic_output = m_fields_in.at(m_input_f).clone(m_diag_name);
     m_diagnostic_output.create_valid_mask();
+    // Entries failing the condition hold the fill value, so averaging must skip them
+    m_diagnostic_output.get_header().set_may_be_filled(true);
   }
 
   // If lhs is "lev" but diag is not "mask", we can still precompute the diag mask by
@@ -192,6 +194,14 @@ void ConditionalSampling::compute_impl()
 
   if (not m_diag_is_mask) {
     const auto& f = m_fields_in.at(m_input_f);
+    // Intersect with the input's own mask, so chained where(..) calls are a conjunction
+    if (f.has_valid_mask()) {
+      if (m_lhs_is_lev) {
+        // The lev mask is only computed at init: restore it before scaling in place
+        mask.deep_copy(m_lev_mask.broadcast_like(mask));
+      }
+      mask.scale(f.get_valid_mask());
+    }
     m_diagnostic_output.deep_copy(f,mask);
     constexpr auto fv = constants::fill_value<Real>;
     m_diagnostic_output.deep_copy(fv,mask,true);
