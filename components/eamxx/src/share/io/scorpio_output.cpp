@@ -3,7 +3,6 @@
 #include "share/field/field_utils.hpp"
 #include "share/field/field_reader.hpp"
 #include "share/io/eamxx_io_utils.hpp"
-#include "share/diagnostics/field_prev.hpp"
 #include "share/remap/horizontal_remapper.hpp"
 #include "share/remap/vertical_remapper.hpp"
 #include "share/util/eamxx_timing.hpp"
@@ -125,8 +124,9 @@ AtmosphereOutput::AtmosphereOutput(const ekat::Comm &comm, const ekat::Parameter
   // Needed to validate FieldPrev diags (see process_requested_fields)
   if (params.isSublist("output_control")) {
     const auto& oc = params.sublist("output_control");
-    m_output_every_step = oc.isParameter("frequency_units") and
-                          oc.get<std::string>("frequency_units")=="nsteps" and
+    const std::string units = oc.isParameter("frequency_units")
+                            ? oc.get<std::string>("frequency_units") : "";
+    m_output_every_step = (units=="nsteps" or units=="nstep") and
                           oc.isParameter("frequency") and
                           oc.get<int>("frequency")==1;
   }
@@ -1255,7 +1255,8 @@ process_requested_fields()
   // This ensures we can evaluate diags in order at runtime
   bool done = false;
 
-  // If this stream setup throws, remove the diags it added to the (static) repo
+  // If this stream setup throws (e.g., on one of the checks below), remove the diags
+  // it added to the (static) repo, so that they are not left there for other streams
   struct RepoGuard {
     strmap_t<diag_ptr_type>& repo;
     std::vector<std::string> added;
@@ -1299,8 +1300,7 @@ process_requested_fields()
         }
       } else {
         // Reuse the diag if another stream built it, else create it.
-        // NOTE: cache it only after the check below, or a stream that fails to
-        //       build leaves it in the shared static repo for everyone else.
+        // NOTE: cache it only after the checks below
         auto it = m_diag_repo.find(name);
         auto diag = it==m_diag_repo.end()
                   ? create_diagnostic(name,fm_model->get_grid())
@@ -1321,25 +1321,11 @@ process_requested_fields()
             "   write\n"
             "     - <name> := " + name + "\n");
 
-        // BinaryOp resolves a name as a constant before looking for a field: error out
-        // if an operand is both, since the constant would silently win
-        for (const auto& c :
-             diag->get_params().get<std::vector<std::string>>("constant_operands",{})) {
-          EKAT_REQUIRE_MSG (not fm_model->has_field(c),
-              "Error! An operand names both a physical constant and a field.\n"
-              " - stream name: " + m_stream_name + "\n"
-              " - request: " + name + "\n"
-              " - ambiguous operand: " + c + "\n"
-              "The constant would be used, silently, and the field ignored.\n"
-              "Rename the constant in physics_constants.hpp, or write the\n"
-              "constant's value as a literal.\n");
-        }
-
-        // FieldPrev copies its input at the start of every step. If the input is a diag,
-        // an instant stream only updates it on output steps, so the "previous" value
-        // would be one output interval old. Only allow it if we write every step.
+        // An instant stream evaluates its diags on output steps only, so the previous
+        // value of a diag would be one output interval old, rather than one step old.
+        // Hence, only allow FieldPrev of a diag if we write every step.
         if (m_avg_type==OutputAvgType::Instant and not m_output_every_step and
-            std::dynamic_pointer_cast<FieldPrev>(diag)!=nullptr) {
+            diag->name()=="FieldPrev") {
           auto src = diag->get_params().get<std::string>("field_name");
           while (m_alias_to_orig.count(src)==1) {
             src = m_alias_to_orig.at(src);
@@ -1396,6 +1382,26 @@ process_requested_fields()
     }
 
     done = remaining.size()==0;
+  }
+
+  // BinaryOp resolves a name as a constant before looking for a field: error out
+  // if an operand is both, since the constant would silently win.
+  // NOTE: check now that all fields (and aliases) are in the FM
+  for (const auto& diag : m_diagnostics) {
+    const auto& diag_params = diag->get_params();
+    if (not diag_params.isParameter("constant_operands")) {
+      continue;
+    }
+    for (const auto& c : diag_params.get<std::vector<std::string>>("constant_operands")) {
+      EKAT_REQUIRE_MSG (not fm_model->has_field(c),
+          "Error! An operand names both a physical constant and a field.\n"
+          " - stream name: " + m_stream_name + "\n"
+          " - request: " + diag->get().name() + "\n"
+          " - ambiguous operand: " + c + "\n"
+          "The constant would be used, silently, and the field ignored.\n"
+          "To use the field, give it another name (<name> := " + c + ").\n"
+          "To use the constant, write its value as a literal.\n");
+    }
   }
 
   // IO only writes real-valued fields: catch int fields (e.g., mask.where(..)) here

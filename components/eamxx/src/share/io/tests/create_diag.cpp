@@ -491,6 +491,10 @@ TEST_CASE("create_diag")
     REQUIRE (edges("qc.histogram(bins=[0,1e-5,1e-4])")==std::vector<double>{0,1e-5,1e-4});
     REQUIRE (edges("qc.histogram(bins=[0.5,1e15,1e30])")==std::vector<double>{0.5,1e15,1e30});
     REQUIRE (edges("qc.histogram(bins=[-1.5,-1e-3,0,2])")==std::vector<double>{-1.5,-1e-3,0,2});
+    // The lhs of a where() condition must be a field
+    REQUIRE_THROWS (create_diagnostic("qc.where(-1<qv)",grid));
+    REQUIRE_THROWS (create_diagnostic("qc.where(0.5>qv)",grid));
+
     // Edges must be numbers, in increasing order
     REQUIRE_THROWS (create_diagnostic("qc.histogram(bins=[qv,1])",grid));
     REQUIRE_THROWS (create_diagnostic("qc.histogram(bins=[1,-1])",grid));

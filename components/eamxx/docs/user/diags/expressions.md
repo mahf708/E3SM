@@ -52,7 +52,9 @@ Operands may be fields, other expressions, named physical constants (`Rgas`,
 `P0`, ...), or numeric literals. **A named constant is looked up before the
 field manager**, so a constant whose name is also a field name would win
 silently and the field would never be read. That is not a hazard you have to
-watch for: a request whose operand is both is rejected, naming the operand.
+watch for: a request whose operand is both is rejected, naming the operand
+(this includes a name you introduce yourself with `:=`). Constant names are
+not case sensitive.
 The one collision that existed, Earth's rotation rate against the vertical
 pressure velocity, is why the constant is spelled `omega_earth` and `omega`
 means the field.
@@ -151,8 +153,9 @@ Notes:
   `The key 'mask' is not associated to any registered product`, since it is
   neither a field nor a diagnostic. Both names are inherited from the underscore
   syntax (`mask_where_lev_gt_5`), not from xarray.
-- A negative number is written as it reads, as a threshold or as an operand:
-  `omega.where(omega<=-0.1)`, `-2*T_mid`, `T_mid*(-2)`.
+- A negative number is written as it reads, as a threshold or as a factor:
+  `omega.where(omega<=-0.1)`, `-2*T_mid`, `T_mid*(-2)`. In a `where`
+  condition, the field goes on the left of the comparison.
 - **`over_dt` and `tend` cannot go in an `instant` stream.** An instant stream
   takes a snapshot at `t0`, before any step has run, and `dt` is zero there, so
   the diagnostic aborts with "dt must be positive". Write them to an averaged

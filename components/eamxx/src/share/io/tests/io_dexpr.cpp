@@ -8,6 +8,7 @@
 #include "share/io/eamxx_output_manager.hpp"
 #include "share/scorpio_interface/eamxx_scorpio_interface.hpp"
 #include "share/util/eamxx_time_stamp.hpp"
+#include "share/util/eamxx_universal_constants.hpp"
 
 #include <ekat_comm.hpp>
 #include <ekat_parameter_list.hpp>
@@ -273,7 +274,7 @@ TEST_CASE ("io_with_expressions")
         if (T_v>-1) {
           REQUIRE (T_pos_h(i,k)==T_v);
         } else {
-          REQUIRE (T_pos_h(i,k)!=T_v);
+          REQUIRE (T_pos_h(i,k)==constants::fill_value<Real>);
         }
       }
       REQUIRE (col_qv_h(i)==qv_col_sum/nlevs);
@@ -319,6 +320,14 @@ TEST_CASE ("io_with_expressions")
     REQUIRE_NOTHROW (om_dense.setup(fm,gm->get_grid_names()));
     om_dense.finalize();
 
+    // ...however the frequency units are spelled
+    auto dense2 = output_params("io_dexpr_lag_dense2",gname,lagged,{},1);
+    dense2.sublist("output_control").set<std::string>("frequency_units","nstep");
+    OutputManager om_dense2;
+    om_dense2.initialize(comm,dense2,t0,false);
+    REQUIRE_NOTHROW (om_dense2.setup(fm,gm->get_grid_names()));
+    om_dense2.finalize();
+
     // ...and so is an averaged stream, whatever its frequency
     auto avg = output_params("io_dexpr_lag_avg",gname,lagged,{},3);
     avg.set<std::string>("averaging_type","AVERAGE");
@@ -354,6 +363,41 @@ TEST_CASE ("io_with_expressions")
     om_r.initialize(comm,rmask,t0,false);
     REQUIRE_NOTHROW (om_r.setup(fm,gm->get_grid_names()));
     om_r.finalize();
+  }
+
+  // At t0, a diag whose input is not valid yet is set to fill_value.
+  // That must work also for an int diag (the mask)
+  {
+    using namespace ekat::units;
+    using namespace ShortFieldTagsNames;
+    Field late (FieldIdentifier("late",grid->get_3d_scalar_layout(LEV),K,gname));
+    late.allocate_view();
+    fm->add_field(late);
+
+    auto mask_t0 = output_params("io_dexpr_mask_t0",gname,{"m := mask.where(late>0)*1.0"});
+    mask_t0.sublist("output_control").set<bool>("skip_t0_output",false);
+    OutputManager om_t0;
+    om_t0.initialize(comm,mask_t0,t0,false);
+    // NOTE: the t0 output is written by setup
+    REQUIRE_NOTHROW (om_t0.setup(fm,gm->get_grid_names()));
+    om_t0.finalize();
+  }
+
+  // An operand that is both a constant and a field is an error, whether the
+  // field is there when the operation is created (alias of a field) or not (of a diag)
+  for (const std::string target : {"T_mid", "T_mid*1.0"}) {
+    auto both = output_params("io_dexpr_collision",gname,{"gravit := " + target,"x := T_mid*gravit"});
+    OutputManager om_both;
+    om_both.initialize(comm,both,t0,false);
+    REQUIRE_THROWS (om_both.setup(fm,gm->get_grid_names()));
+  }
+  {
+    // The constant alone is fine
+    auto cst = output_params("io_dexpr_constant",gname,{"x := T_mid*gravit"});
+    OutputManager om_cst;
+    om_cst.initialize(comm,cst,t0,false);
+    REQUIRE_NOTHROW (om_cst.setup(fm,gm->get_grid_names()));
+    om_cst.finalize();
   }
 
   scorpio::finalize_subsystem();

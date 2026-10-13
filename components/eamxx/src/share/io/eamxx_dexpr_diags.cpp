@@ -95,12 +95,18 @@ std::string name_of (const ast::Expression& e) {
   return ast::to_string(e);
 }
 
+// A numeric literal, possibly negated (dexpr parses -2 as a unary minus applied to 2)
+bool is_number (const ast::Expression& e) {
+  const auto* u = as<ast::UnaryExpression>(e);
+  const auto& n = (u!=nullptr and u->op==TokenTypes::Minus) ? *u->right : e;
+  return as<ast::IntegerLiteral>(n)!=nullptr or as<ast::FloatLiteral>(n)!=nullptr;
+}
+
 // The name of an operand. Same as name_of(), except that a negated numeric literal,
 // which dexpr renders as "(-2)", is returned as "-2", so that diags read it as a number
 std::string operand_name (const ast::Expression& e) {
   const auto* u = as<ast::UnaryExpression>(e);
-  if (u!=nullptr and u->op==TokenTypes::Minus and
-      (as<ast::IntegerLiteral>(*u->right) or as<ast::FloatLiteral>(*u->right))) {
+  if (u!=nullptr and is_number(e)) {
     return "-" + ast::to_string(*u->right);
   }
   return name_of(e);
@@ -123,8 +129,7 @@ int int_arg (const ast::Expression& e, const std::string& ctx)
 {
   const auto* i = as<ast::IntegerLiteral>(e);
   if (i==nullptr) {
-    // A negative index parses as unary minus; the only place we accept one,
-    // since no diagnostic negates a field.
+    // A negative index parses as unary minus
     const auto* u = as<ast::UnaryExpression>(e);
     if (u!=nullptr and u->op==TokenTypes::Minus) {
       const auto* inner = as<ast::IntegerLiteral>(*u->right);
@@ -437,8 +442,14 @@ void translate_call (const Call& call, const ast::Expression& self,
         " - valid comparisons: >, >=, <, <=, ==, !=\n"
         " - note: 'and'/'or' are not supported; chain where(..) calls instead.\n");
 
+    // ConditionalSampling compares a field (lhs) with a field or a number (rhs)
+    EKAT_REQUIRE_MSG (not is_number(*cmp->left),
+        "Error! In where(), the lhs of the comparison must be a field.\n"
+        " - expression: " + ast::to_string(self) + "\n"
+        " - condition: " + ast::to_string(cond) + "\n");
+
     diag_name = "ConditionalSampling";
-    params.set<std::string>("condition_lhs",operand_name(*cmp->left));
+    params.set<std::string>("condition_lhs",name_of(*cmp->left));
     params.set<std::string>("condition_cmp",comparison_to_cmp(cmp->op));
     params.set<std::string>("condition_rhs",operand_name(*cmp->right));
     return;
@@ -466,9 +477,7 @@ void translate_call (const Call& call, const ast::Expression& self,
     std::string config;
     for (size_t i=0; i<bins->elements.size(); ++i) {
       const auto& edge = *bins->elements[i];
-      const auto* u = as<ast::UnaryExpression>(edge);
-      const auto& num = (u!=nullptr and u->op==TokenTypes::Minus) ? *u->right : edge;
-      EKAT_REQUIRE_MSG (as<ast::IntegerLiteral>(num) or as<ast::FloatLiteral>(num),
+      EKAT_REQUIRE_MSG (is_number(edge),
           "Error! Histogram bin edges must be numbers.\n"
           " - expression: " + ast::to_string(self) + "\n"
           " - edge: " + ast::to_string(edge) + "\n");
