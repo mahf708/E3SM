@@ -1139,16 +1139,26 @@ process_requested_fields()
     name = tokens[0];
   }
 
-  // In case someone has an alias of an alias, we need to resolve the TRUE orig names.
-  bool has_multiple_aliasing_layers = false;
-  do {
-    for (auto it : m_alias_to_orig) {
-      if (m_alias_to_orig.count(it.second)>0) {
-        it.second = m_alias_to_orig[it.second];
-        has_multiple_aliasing_layers = true;
-      }
+  // An alias of an alias needs no flattening: the loop below defers an alias until
+  // its target is in the FM. That loop cannot detect a cycle, though, so do it here.
+  for (const auto& it : m_alias_to_orig) {
+    const auto& alias = it.first;
+    std::vector<std::string> chain{alias};
+    auto cur = it.second;
+    while (m_alias_to_orig.count(cur)>0) {
+      chain.push_back(cur);
+      EKAT_REQUIRE_MSG (cur!=alias,
+          "Error! Circular alias definition.\n"
+          " - stream name: " + m_stream_name + "\n"
+          " - cycle: " + ekat::join(chain," := ") + "\n");
+      // A chain longer than the number of aliases must contain a cycle
+      EKAT_REQUIRE_MSG (chain.size()<=m_alias_to_orig.size(),
+          "Error! Alias chain does not terminate.\n"
+          " - stream name: " + m_stream_name + "\n"
+          " - chain: " + ekat::join(chain," := ") + "\n");
+      cur = m_alias_to_orig.at(cur);
     }
-  } while (has_multiple_aliasing_layers);
+  }
 
   EKAT_REQUIRE_MSG (not has_duplicates(m_fields_names),
       "Error! The list of requested output fields contains duplicates.\n"
@@ -1213,9 +1223,17 @@ process_requested_fields()
       m_track_avg_cnt = m_track_avg_cnt || m_avg_type!=OutputAvgType::Instant;
       diag_avg_cnt_name = "_" + diag->name();
     }
-    else if (diag_field.get_header().has_extra_data("mask_data")) {
-      m_track_avg_cnt = m_track_avg_cnt || m_avg_type!=OutputAvgType::Instant;
-      diag_avg_cnt_name = "_" + diag_field.name();
+
+    // Diags at the same level share an avg count, unless their input has a mask of its own
+    if (diag_avg_cnt_name!="" and params.isParameter("field_name")) {
+      const auto& f_in = fm_model->get_field(params.get<std::string>("field_name"));
+      if (f_in.has_valid_mask() or f_in.get_header().may_be_filled()) {
+        diag_avg_cnt_name = "";
+      }
+    }
+    // Like model fields: any other diag gets its own avg count iff its output may be filled
+    if (diag_avg_cnt_name=="") {
+      check_for_avg_cnt(diag_field);
     }
 
     // If specified, set avg_cnt tracking for this diagnostic.
@@ -1271,6 +1289,13 @@ process_requested_fields()
           const auto& orig = fm_model->get_field(m_alias_to_orig[name]);
           auto alias = orig.alias(name);
           fm_model->add_field(alias);
+          // An alias is masked like its target: use the same avg count, or one
+          // named after the alias if the target has a count of its own
+          auto cnt_it = m_field_to_avg_cnt_suffix.find(orig.name());
+          if (cnt_it!=m_field_to_avg_cnt_suffix.end()) {
+            const bool own_cnt = cnt_it->second=="_"+orig.name();
+            m_field_to_avg_cnt_suffix.emplace(name, own_cnt ? "_"+name : cnt_it->second);
+          }
           remove_these.insert(name);
         }
       } else {
