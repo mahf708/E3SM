@@ -199,7 +199,7 @@ TEST_CASE("vert_contract") {
         Real ref = 0;
         for (int k=(i==1 ? 3 : 0); k<nlevs; ++k) ref += f_h(i,k);
         REQUIRE(m_h(i)==1);
-        REQUIRE(d_h(i)==Approx(ref).epsilon(1e-12));
+        REQUIRE(d_h(i)==Approx(ref).epsilon(100*std::numeric_limits<Real>::epsilon()));
       }
     }
   }

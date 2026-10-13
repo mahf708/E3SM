@@ -35,8 +35,7 @@ if (NOT SCREAM_ONLY_GENERATE_BASELINES)
     MPI_RANKS 1 ${SCREAM_TEST_MAX_RANKS}
   )
 
-  ## Regression: averaged conditional sampling, its valid-sample counts, and
-  ## the intersection in chained where(). Hand-computed values.
+  ## Conditional sampling in AVERAGE/MAX/MIN streams, and its avg counts
   CreateUnitTest(io_dexpr_masks
     SOURCES io_dexpr_masks.cpp
     LIBS eamxx_io eamxx_diagnostics
@@ -44,9 +43,7 @@ if (NOT SCREAM_ONLY_GENERATE_BASELINES)
     MPI_RANKS 1 ${SCREAM_TEST_MAX_RANKS}
   )
 
-  ## Regression: two fields interpolated to ONE pressure level must not share
-  ## one valid-sample count. Requested by canonical name, because the ':='
-  ## spelling writes under an alias and cannot reach the branch under test.
+  ## Fields at the same pressure level share an avg count, unless masked differently
   CreateUnitTest(io_dexpr_plev_avg_cnt
     SOURCES io_dexpr_plev_avg_cnt.cpp
     LIBS eamxx_io eamxx_diagnostics
@@ -54,8 +51,7 @@ if (NOT SCREAM_ONLY_GENERATE_BASELINES)
     MPI_RANKS 1 ${SCREAM_TEST_MAX_RANKS}
   )
 
-  ## Regression: a diagnostic that is valid only where a mask holds (AODVis,
-  ## in daylight) must be averaged over its valid steps, not over all of them.
+  ## The average of AODVis is over its valid (daylight) steps only
   CreateUnitTest(io_aodvis_avg
     SOURCES io_aodvis_avg.cpp
     LIBS eamxx_io eamxx_diagnostics

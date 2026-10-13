@@ -166,6 +166,19 @@ void ConditionalSampling::initialize_impl()
     m_diagnostic_output.get_header().set_may_be_filled(true);
   }
 
+  // Comparing two fields requires same units, unless either never declared them
+  if (m_rhs_is_field and not m_lhs_is_lev) {
+    using ekat::units::Units;
+    const auto& lhs_units = m_fields_in.at(m_condition_lhs).get_header().get_identifier().get_units();
+    const auto& rhs_units = m_fields_in.at(m_condition_rhs).get_header().get_identifier().get_units();
+    EKAT_REQUIRE_MSG (lhs_units==Units::invalid() or rhs_units==Units::invalid() or lhs_units==rhs_units,
+        "Error! Conditional sampling compares two fields with different units.\n"
+        " - lhs name : " + m_condition_lhs + "\n"
+        " - rhs name : " + m_condition_rhs + "\n"
+        " - lhs units: " + lhs_units.get_si_string() + "\n"
+        " - rhs units: " + rhs_units.get_si_string() + "\n");
+  }
+
   // If lhs is "lev" but diag is not "mask", we can still precompute the diag mask by
   // broadcasting m_lev_mask
   if (m_lhs_is_lev and not m_diag_is_mask) {

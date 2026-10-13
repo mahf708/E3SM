@@ -21,6 +21,7 @@
 /*
  * Fields interpolated to the same pressure level share a valid-sample count,
  * also when aliased, except for a field whose input carries a mask of its own.
+ * An alias of a filled model field uses the count of that field.
  */
 
 namespace scream {
@@ -89,6 +90,17 @@ create_test_fm (const std::shared_ptr<const GridsManager>& gm,
   pm.sync_to_dev();
   pi.sync_to_dev();
 
+  // A model field that is filled in the first local column
+  Field M(FieldIdentifier("m2d",grid->get_2d_scalar_layout(),K,grid->name()));
+  M.allocate_view();
+  M.get_header().set_may_be_filled(true);
+  M.get_header().get_tracking().update_time_stamp(t0);
+  M.deep_copy(7.0);
+  M.sync_to_host();
+  M.get_view<Real*,Host>()(0) = FILL;
+  M.sync_to_dev();
+  fm->add_field(M);
+
   calc_fields(X,C,0);
   return fm;
 }
@@ -129,6 +141,8 @@ TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
       "X_at_500hPa",
       "C500 := C_at_500hPa",
       "Xmasked_at_500hPa",
+      // NOTE: the alias sorts before its target, and is processed first
+      "AM := m2d",
   });
   auto& ctrl_pl = params.sublist("output_control");
   ctrl_pl.set<std::string>("frequency_units","nsteps");
@@ -147,7 +161,7 @@ TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
       auto X = fm->get_field("X");
       auto C = fm->get_field("C");
       calc_fields(X,C,n);
-      for (auto f : {X,C,fm->get_field("p_mid"),fm->get_field("p_int")}) {
+      for (auto f : {X,C,fm->get_field("p_mid"),fm->get_field("p_int"),fm->get_field("m2d")}) {
         f.get_header().get_tracking().update_time_stamp(t);
       }
       om.run(t);
@@ -174,6 +188,8 @@ TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
   CHECK_FALSE (scorpio::has_var(filename,"avg_count_ncol"));
   // ... while the field with a masked input has its own
   CHECK (scorpio::has_var(filename,"avg_count_Xmasked_at_500hPa_ncol"));
+  // ... and so does the alias of the filled model field
+  CHECK (scorpio::has_var(filename,"avg_count_AM_ncol"));
   scorpio::release_file(filename);
 
   {
@@ -181,7 +197,8 @@ TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
     Field xu(FieldIdentifier("X_at_500hPa",layout2d,K,gname));
     Field xm(FieldIdentifier("Xmasked_at_500hPa",layout2d,K,gname));
     Field c5(FieldIdentifier("C500",layout2d,K,gname));
-    for (auto* f : {&xu,&xm,&c5}) {
+    Field am(FieldIdentifier("AM",layout2d,K,gname));
+    for (auto* f : {&xu,&xm,&c5,&am}) {
       f->allocate_view();
       f->get_header().get_tracking().update_time_stamp(t0);
     }
@@ -189,14 +206,16 @@ TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
     FieldReader reader;
     reader.set_file_specs(filename);
     reader.set_dim_decomp(grid->get_partitioned_dim_gids(),comm);
-    reader.set_fields({xu,xm,c5});
+    reader.set_fields({xu,xm,c5,am});
     reader.read(0);
     xu.sync_to_host();
     xm.sync_to_host();
     c5.sync_to_host();
+    am.sync_to_host();
     auto xu_h = xu.get_view<const Real*,Host>();
     auto xm_h = xm.get_view<const Real*,Host>();
     auto c5_h = c5.get_view<const Real*,Host>();
+    auto am_h = am.get_view<const Real*,Host>();
 
     // Mean of the step numbers 1..nsteps
     Real expected = 0;
@@ -209,6 +228,8 @@ TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
       REQUIRE (xu_h(i)!=FILL);
       REQUIRE (xu_h(i)==Approx(expected));
       REQUIRE (c5_h(i)==Approx(-1.0));
+      // The filled column has no valid samples (it was 0 with the layout count)
+      REQUIRE (am_h(i)==(i==0 ? FILL : Real(7.0)));
 
       // No valid samples: must be fill_value (it was 0 with a shared count)
       REQUIRE (xm_h(i)==FILL);

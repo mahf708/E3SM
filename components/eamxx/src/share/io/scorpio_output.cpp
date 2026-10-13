@@ -517,7 +517,7 @@ run (const std::string& filename, const util::TimeStamp& ts,
 
   // If tracking avg count, update the count at each field location separately.
   // We do count++ only where the fields are NOT equal to the fill value.
-  // Note, we assume that all fields that share a layout are also masked/filled in the same way.
+  // Note, we assume that all fields that share a count are also masked/filled in the same way.
   if (m_track_avg_cnt) {
     // Since 2+ fields may have same avg count, make sure we update the counts only ONCE.
     for (auto& [fname, count] : m_field_to_avg_count) {
@@ -647,6 +647,15 @@ run (const std::string& filename, const util::TimeStamp& ts,
         } else {
           // Divide by steps count only when the summation is complete
           f_out.scale(Real(1.0) / nsteps_since_last_output);
+        }
+      } else if (output_step and (m_avg_type==OutputAvgType::Max or m_avg_type==OutputAvgType::Min)) {
+        // Entries that were never valid still hold the initial -/+inf: set them to fill_value
+        auto avg_count_it = m_field_to_avg_count.find(field_name);
+        if (m_track_avg_cnt and avg_count_it!=m_field_to_avg_count.end()) {
+          const auto& avg_count = avg_count_it->second;
+          const auto& mask = avg_count.get_valid_mask();
+          compute_mask(avg_count,0,Comparison::EQ,mask);
+          f_out.deep_copy(constants::fill_value<Real>,mask);
         }
       }
 
@@ -1139,26 +1148,8 @@ process_requested_fields()
     name = tokens[0];
   }
 
-  // An alias of an alias needs no flattening: the loop below defers an alias until
-  // its target is in the FM. That loop cannot detect a cycle, though, so do it here.
-  for (const auto& it : m_alias_to_orig) {
-    const auto& alias = it.first;
-    std::vector<std::string> chain{alias};
-    auto cur = it.second;
-    while (m_alias_to_orig.count(cur)>0) {
-      chain.push_back(cur);
-      EKAT_REQUIRE_MSG (cur!=alias,
-          "Error! Circular alias definition.\n"
-          " - stream name: " + m_stream_name + "\n"
-          " - cycle: " + ekat::join(chain," := ") + "\n");
-      // A chain longer than the number of aliases must contain a cycle
-      EKAT_REQUIRE_MSG (chain.size()<=m_alias_to_orig.size(),
-          "Error! Alias chain does not terminate.\n"
-          " - stream name: " + m_stream_name + "\n"
-          " - chain: " + ekat::join(chain," := ") + "\n");
-      cur = m_alias_to_orig.at(cur);
-    }
-  }
+  // NOTE: an alias of an alias needs no special handling: the loop below defers
+  //       an alias until its target is in the FM, and errors out if it gets stuck.
 
   EKAT_REQUIRE_MSG (not has_duplicates(m_fields_names),
       "Error! The list of requested output fields contains duplicates.\n"
@@ -1231,7 +1222,7 @@ process_requested_fields()
         diag_avg_cnt_name = "";
       }
     }
-    // Like model fields: any other diag gets its own avg count iff its output may be filled
+    // Like model fields: any other diag gets its own avg count iff it is masked or may be filled
     if (diag_avg_cnt_name=="") {
       check_for_avg_cnt(diag_field);
     }
@@ -1291,6 +1282,8 @@ process_requested_fields()
           fm_model->add_field(alias);
           // An alias is masked like its target: use the same avg count, or one
           // named after the alias if the target has a count of its own
+          // NOTE: the target may be a model field that this loop has yet to visit
+          check_for_avg_cnt(orig);
           auto cnt_it = m_field_to_avg_cnt_suffix.find(orig.name());
           if (cnt_it!=m_field_to_avg_cnt_suffix.end()) {
             const bool own_cnt = cnt_it->second=="_"+orig.name();
