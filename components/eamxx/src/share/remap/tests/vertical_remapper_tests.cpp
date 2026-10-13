@@ -627,7 +627,8 @@ TEST_CASE ("vertical_remapper_filled_src") {
     return icol==0 and icmp<vec_dim-1 and k==kfill;
   };
 
-  // Set a src field, with its filled entries (masked out, if it has a mask)
+  // Set a src field, and its invalid entries: masked out if it has a mask
+  // (in which case the value is left alone), set to fill_value otherwise
   auto fill_src = [&](const Field& f, const Field& p) {
     compute_field(f,p);
     const bool vec = f.rank()==3;
@@ -637,12 +638,12 @@ TEST_CASE ("vertical_remapper_filled_src") {
       for (int j=0; j<(vec ? vec_dim : 1); ++j) {
         for (int k=0; k<nlevs; ++k) {
           if (not is_filled(i,j,k)) continue;
-          if (vec) {
-            f.get_view<Real***,Host>()(i,j,k) = fill_val;
-            if (masked) f.get_valid_mask().get_view<int***,Host>()(i,j,k) = 0;
+          if (masked) {
+            if (vec) f.get_valid_mask().get_view<int***,Host>()(i,j,k) = 0;
+            else     f.get_valid_mask().get_view<int**, Host>()(i,k)   = 0;
           } else {
-            f.get_view<Real**,Host>()(i,k) = fill_val;
-            if (masked) f.get_valid_mask().get_view<int**,Host>()(i,k) = 0;
+            if (vec) f.get_view<Real***,Host>()(i,j,k) = fill_val;
+            else     f.get_view<Real**, Host>()(i,k)   = fill_val;
           }
         }
       }

@@ -591,9 +591,9 @@ apply_vertical_interpolation(const ekat::LinInterp<Real,Packsize>& lin_interp,
     stop_timer(name() + " run LI");
 }
 
-// ekat::LinInterp knows nothing about fill values, so a tgt level bracketed by a
-// filled src level gets a meaningless value. Set to fill_value (and mask out) any
-// tgt level whose two bracketing src levels are not both valid.
+// ekat::LinInterp knows nothing about masks or fill values, so a tgt level bracketed
+// by an invalid src level gets a meaningless value. Set to fill_value (and mask out)
+// any tgt level that is interpolated from a src level that is masked out or filled.
 void VerticalRemapper::
 mask_fill_contaminated (const Field& f_src,
                         const Field& f_tgt,
@@ -637,6 +637,9 @@ mask_fill_contaminated (const Field& f_src,
     {
       auto f_src_v = f_src.get_view<const Real**>();
       auto f_tgt_v = f_tgt.get_view<      Real**>();
+      const bool src_masked = f_src.has_valid_mask();
+      auto src_mask_v = src_masked ? f_src.get_valid_mask().get_view<const int**>()
+                                   : typename Field::view_dev_t<const int**>{};
       // Update the mask as well, since HorizontalRemapper relies on it
       const bool has_mask = f_tgt.has_valid_mask();
       auto mask_v = has_mask ? f_tgt.get_valid_mask().get_view<int**>()
@@ -666,8 +669,11 @@ mask_fill_contaminated (const Field& f_src,
             const int mid = (lo+hi)/2;
             if (x_src[mid]<=x) lo = mid; else hi = mid;
           }
+          auto invalid = [&](const int k) {
+            return f_src_v(icol,k)==fill_val or (src_masked and src_mask_v(icol,k)==0);
+          };
           // NOTE: if x==x_src[lo], the hi level has zero weight, and does not matter
-          if (f_src_v(icol,lo)==fill_val or (x>x_src[lo] and f_src_v(icol,hi)==fill_val)) {
+          if (invalid(lo) or (x>x_src[lo] and invalid(hi))) {
             f_tgt_v(icol,ilev) = fill_val;
             if (has_mask)
               mask_v(icol,ilev) = 0;
@@ -683,6 +689,9 @@ mask_fill_contaminated (const Field& f_src,
       auto f_src_v = f_src.get_view<const Real***>();
       auto f_tgt_v = f_tgt.get_view<      Real***>();
       const int ncomps = f_tgt_l.get_vector_dim();
+      const bool src_masked = f_src.has_valid_mask();
+      auto src_mask_v = src_masked ? f_src.get_valid_mask().get_view<const int***>()
+                                   : typename Field::view_dev_t<const int***>{};
       const bool has_mask = f_tgt.has_valid_mask();
       auto mask_v = has_mask ? f_tgt.get_valid_mask().get_view<int***>()
                              : typename Field::view_dev_t<int***>{};
@@ -710,7 +719,10 @@ mask_fill_contaminated (const Field& f_src,
             const int mid = (lo+hi)/2;
             if (x_src[mid]<=x) lo = mid; else hi = mid;
           }
-          if (f_src_v(icol,icmp,lo)==fill_val or (x>x_src[lo] and f_src_v(icol,icmp,hi)==fill_val)) {
+          auto invalid = [&](const int k) {
+            return f_src_v(icol,icmp,k)==fill_val or (src_masked and src_mask_v(icol,icmp,k)==0);
+          };
+          if (invalid(lo) or (x>x_src[lo] and invalid(hi))) {
             f_tgt_v(icol,icmp,ilev) = fill_val;
             if (has_mask)
               mask_v(icol,icmp,ilev) = 0;
