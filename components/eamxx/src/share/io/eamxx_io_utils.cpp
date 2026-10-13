@@ -111,11 +111,11 @@ create_diagnostic (const std::string& diag_field_name,
   // Note: use raw string syntax R"(<string>)" to avoid having to escape the \ character
   // Note: the number for field_at_p/h can match positive integer/floating-point numbers
   // A generic field name: letters, digits, underscore, dot, and the sign of a number
-  // (as in 1e-6, or in X_where_Y_gt_-1).
+  // (as in 1e-6, or in X_where_Y_gt_-1 and X_where_Y_gt_+1).
   // Note: no operators or parentheses, and all patterns below must match the WHOLE
   //       name (regex_match). Otherwise a pattern can match the tail of an expression,
   //       e.g. 'T_mid-T_mid_prev' was parsed as FieldPrev of 'T_mid-T_mid'.
-  std::string generic_field = R"(((?:-(?=[\d.]))?(?:[A-Za-z0-9_.]|[eE][+-](?=\d)|_-(?=\d))+))";
+  std::string generic_field = R"(((?:[+-](?=[\d.]))?(?:[A-Za-z0-9_.]|[eE][+-](?=\d)|_[+-](?=[\d.]))+))";
 
   // ── Built-in aliases ──────────────────────────────────────────────────────
   // Recognized shorthand patterns expand to canonical composable expressions.

@@ -505,8 +505,13 @@ TEST_CASE("create_diag")
     REQUIRE (std::dynamic_pointer_cast<ConditionalSampling>(l1)!=nullptr);
     REQUIRE (l1->get_params().get<std::string>("condition_rhs")=="1e-6");
     REQUIRE_FALSE (l1->get_params().isParameter("from_expression"));
-    auto l2 = create_diagnostic("T_mid_where_qv_gt_-1",grid);
-    REQUIRE (l2->get_params().get<std::string>("condition_rhs")=="-1");
+    // A signed threshold is a number, not a field
+    for (const std::string rhs : {"-1", "+1", "-.5", "+.5", "1e+5"}) {
+      auto l2 = create_diagnostic("T_mid_where_qv_gt_" + rhs,grid);
+      REQUIRE (std::dynamic_pointer_cast<ConditionalSampling>(l2)!=nullptr);
+      REQUIRE (l2->get_params().get<std::string>("condition_rhs")==rhs);
+      REQUIRE (l2->get_input_fields_names()==std::vector<std::string>{"T_mid","qv"});
+    }
     auto l3 = create_diagnostic("T_mid_minus_T_mid_prev",grid);
     REQUIRE (std::dynamic_pointer_cast<BinaryOp>(l3)!=nullptr);
     REQUIRE (l3->get_params().get<std::string>("arg2")=="T_mid_prev");
