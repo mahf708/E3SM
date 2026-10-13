@@ -150,6 +150,9 @@ public:
 
   long long res_dep_memory_footprint() const;
 
+  // The diagnostics of this stream, in evaluation order
+  const std::list<diag_ptr_type>& get_diagnostics () const { return m_diagnostics; }
+
   std::shared_ptr<const AbstractGrid>
   get_io_grid() const
   {
