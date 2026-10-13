@@ -8,6 +8,8 @@
 
 #include <ekat_string_utils.hpp>
 
+#include <list>
+
 namespace scream {
 
 TEST_CASE("create_diag")
@@ -510,7 +512,7 @@ TEST_CASE("create_diag")
       auto l2 = create_diagnostic("T_mid_where_qv_gt_" + rhs,grid);
       REQUIRE (std::dynamic_pointer_cast<ConditionalSampling>(l2)!=nullptr);
       REQUIRE (l2->get_params().get<std::string>("condition_rhs")==rhs);
-      REQUIRE (l2->get_input_fields_names()==std::vector<std::string>{"T_mid","qv"});
+      REQUIRE (l2->get_input_fields_names()==std::list<std::string>{"T_mid","qv"});
     }
     auto l3 = create_diagnostic("T_mid_minus_T_mid_prev",grid);
     REQUIRE (std::dynamic_pointer_cast<BinaryOp>(l3)!=nullptr);
