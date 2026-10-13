@@ -274,6 +274,7 @@ TEST_CASE("conditional_sampling") {
     auto d1 = diag1->get();
 
     // The second condition is either on a field, or on the level index
+    int step = 0;
     for (std::string lhs2 : {"z", "lev"}) {
       params.set<std::string>("field_name", d1.name());
       params.set<std::string>("condition_lhs", lhs2);
@@ -287,14 +288,15 @@ TEST_CASE("conditional_sampling") {
       diag2->initialize();
 
       // Compute twice, with different data: the mask must not remember the first time
-      for (int n : {1,2}) {
+      for (int n=0; n<2; ++n) {
+        ++step;
         randomize_uniform(y,seed++);
         randomize_uniform(z,seed++);
         for (auto f : {x,y,z}) {
-          f.get_header().get_tracking().update_time_stamp(t0()+n);
+          f.get_header().get_tracking().update_time_stamp(t0()+step);
         }
-        diag1->compute(t0()+n);
-        diag2->compute(t0()+n);
+        diag1->compute(t0()+step);
+        diag2->compute(t0()+step);
         auto d2 = diag2->get();
 
         Field mask1 = d2.get_valid_mask().clone("mask1");

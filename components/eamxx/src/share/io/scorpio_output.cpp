@@ -1215,11 +1215,14 @@ process_requested_fields()
       diag_avg_cnt_name = "_" + diag->name();
     }
 
-    // Diags at the same level share an avg count, unless their input has a mask of its own
+    // Diags at the same level share an avg count, unless their input has a mask of its own.
+    // Midpoint and interface fields do not share: the level can be in range for one only.
     if (diag_avg_cnt_name!="" and params.isParameter("field_name")) {
       const auto& f_in = fm_model->get_field(params.get<std::string>("field_name"));
       if (f_in.has_valid_mask() or f_in.get_header().may_be_filled()) {
         diag_avg_cnt_name = "";
+      } else if (f_in.get_header().get_identifier().get_layout().has_tag(ShortFieldTagsNames::ILEV)) {
+        diag_avg_cnt_name += "_int";
       }
     }
     // Like model fields: any other diag gets its own avg count iff it is masked or may be filled
