@@ -8,6 +8,8 @@
 
 #include <ekat_assert.hpp>
 
+#include <array>
+#include <charconv>
 #include <map>
 #include <string>
 #include <type_traits>
@@ -95,6 +97,17 @@ std::string name_of (const ast::Expression& e) {
   return ast::to_string(e);
 }
 
+// The name of an operand. Same as name_of(), except that a negated numeric literal,
+// which dexpr renders as "(-2)", is returned as "-2", so that diags read it as a number
+std::string operand_name (const ast::Expression& e) {
+  const auto* u = as<ast::UnaryExpression>(e);
+  if (u!=nullptr and u->op==TokenTypes::Minus and
+      (as<ast::IntegerLiteral>(*u->right) or as<ast::FloatLiteral>(*u->right))) {
+    return "-" + ast::to_string(*u->right);
+  }
+  return name_of(e);
+}
+
 // dexpr renders literals: a FloatLiteral keeps a double, not its lexeme, and
 // dexpr prints the shortest form that reads back.
 std::string literal_str (const ast::Expression& e)
@@ -106,6 +119,21 @@ std::string literal_str (const ast::Expression& e)
     return s->value;
   }
   unsupported("expected a literal",e);
+}
+
+// A histogram bin edge, in decimal notation: the Histogram diag cannot parse
+// an exponent, which is how dexpr renders small/large numbers (e.g., 1e-04)
+std::string bin_edge_str (const ast::Expression& e)
+{
+  if (const auto* f = as<ast::FloatLiteral>(e)) {
+    std::array<char,512> buf {};
+    const auto [end,ec] = std::to_chars(buf.data(),buf.data()+buf.size(),
+                                        f->value,std::chars_format::fixed);
+    if (ec==std::errc{}) {
+      return std::string(buf.data(),end);
+    }
+  }
+  return literal_str(e);
 }
 
 int int_arg (const ast::Expression& e, const std::string& ctx)
@@ -185,7 +213,7 @@ void translate_unary (const ast::UnaryExpression& e, const ast::Expression& self
 
   diag_name = "BinaryOp";
   params.set<std::string>("arg1","-1");
-  params.set<std::string>("arg2",name_of(*e.right));
+  params.set<std::string>("arg2",operand_name(*e.right));
   params.set<std::string>("binary_op","times");
 }
 
@@ -221,8 +249,8 @@ void translate_binary (const ast::BinaryExpression& e, const ast::Expression& se
   }
 
   diag_name = "BinaryOp";
-  params.set<std::string>("arg1",name_of(*e.left));
-  params.set<std::string>("arg2",name_of(*e.right));
+  params.set<std::string>("arg1",operand_name(*e.left));
+  params.set<std::string>("arg2",operand_name(*e.right));
   params.set<std::string>("binary_op",op);
 }
 
@@ -427,9 +455,9 @@ void translate_call (const Call& call, const ast::Expression& self,
         " - note: 'and'/'or' are not supported; chain where(..) calls instead.\n");
 
     diag_name = "ConditionalSampling";
-    params.set<std::string>("condition_lhs",name_of(*cmp->left));
+    params.set<std::string>("condition_lhs",operand_name(*cmp->left));
     params.set<std::string>("condition_cmp",comparison_to_cmp(cmp->op));
-    params.set<std::string>("condition_rhs",name_of(*cmp->right));
+    params.set<std::string>("condition_rhs",operand_name(*cmp->right));
     return;
   }
 
@@ -453,7 +481,7 @@ void translate_call (const Call& call, const ast::Expression& self,
     // The diag re-splits on '_', so edges must survive: no exponents or signs.
     std::string config;
     for (size_t i=0; i<bins->elements.size(); ++i) {
-      const auto edge = literal_str(*bins->elements[i]);
+      const auto edge = bin_edge_str(*bins->elements[i]);
       EKAT_REQUIRE_MSG (edge.find_first_not_of("0123456789.")==std::string::npos,
           "Error! Histogram bin edges must be non-negative decimals.\n"
           " - expression: " + ast::to_string(self) + "\n"

@@ -3,6 +3,7 @@
 #include "share/field/field_utils.hpp"
 #include "share/field/field_reader.hpp"
 #include "share/io/eamxx_io_utils.hpp"
+#include "share/diagnostics/field_prev.hpp"
 #include "share/remap/horizontal_remapper.hpp"
 #include "share/remap/vertical_remapper.hpp"
 #include "share/util/eamxx_timing.hpp"
@@ -120,6 +121,15 @@ AtmosphereOutput::AtmosphereOutput(const ekat::Comm &comm, const ekat::Parameter
   EKAT_REQUIRE_MSG (m_avg_type!=OutputAvgType::Invalid,
       "Error! Unsupported averaging type '" + avg_type + "'.\n"
       "       Valid options: instant, Max, Min, Average. Case insensitive.\n");
+
+  // Needed to validate FieldPrev diags (see process_requested_fields)
+  if (params.isSublist("output_control")) {
+    const auto& oc = params.sublist("output_control");
+    m_output_every_step = oc.isParameter("frequency_units") and
+                          oc.get<std::string>("frequency_units")=="nsteps" and
+                          oc.isParameter("frequency") and
+                          oc.get<int>("frequency")==1;
+  }
 
   // By default, IO is done directly on the field mgr grid
   auto fm_grid = field_mgr->get_grids_manager()->get_grid(grid_name);
@@ -1075,7 +1085,12 @@ computes(const util::TimeStamp& ts, const bool allow_invalid_fields)
       // The diag was either not computable or it may have failed to compute
       // (e.g., t=0 output with a flux-like diag).
       // If we're allowing invalid fields, then we should simply set diag=fill_value
-      d.deep_copy(constants::fill_value<float>);
+      // (of the right type, since the diag may be an int mask)
+      if (d.data_type()==DataType::IntType) {
+        d.deep_copy(constants::fill_value<int>);
+      } else {
+        d.deep_copy(constants::fill_value<float>);
+      }
     }
   }
 }
@@ -1241,6 +1256,15 @@ process_requested_fields()
   // order, meaning that if diag A depends on diag B, then B appears *before* A.
   // This ensures we can evaluate diags in order at runtime
   bool done = false;
+
+  // If this stream setup throws, remove the diags it added to the (static) repo
+  struct RepoGuard {
+    strmap_t<diag_ptr_type>& repo;
+    std::vector<std::string> added;
+    bool armed = true;
+    ~RepoGuard () { if (armed) for (const auto& n : added) repo.erase(n); }
+  } repo_guard{m_diag_repo,{}};
+
   std::set<std::string> remaining(m_fields_names.begin(),m_fields_names.end());
   // m_fields_names now holds exactly the variables that reach the nc file:
   // alias targets live in m_alias_to_orig, 'aliases' entries are intermediates.
@@ -1301,6 +1325,43 @@ process_requested_fields()
             "   write\n"
             "     - <name> := " + name + "\n");
 
+        // BinaryOp resolves a name as a constant before looking for a field: error out
+        // if an operand is both, since the constant would silently win
+        for (const auto& c :
+             diag->get_params().get<std::vector<std::string>>("constant_operands",{})) {
+          EKAT_REQUIRE_MSG (not fm_model->has_field(c),
+              "Error! An operand names both a physical constant and a field.\n"
+              " - stream name: " + m_stream_name + "\n"
+              " - request: " + name + "\n"
+              " - ambiguous operand: " + c + "\n"
+              "The constant would be used, silently, and the field ignored.\n"
+              "Rename the constant in physics_constants.hpp, or write the\n"
+              "constant's value as a literal.\n");
+        }
+
+        // FieldPrev copies its input at the start of every step. If the input is a diag,
+        // an instant stream only updates it on output steps, so the "previous" value
+        // would be one output interval old. Only allow it if we write every step.
+        if (m_avg_type==OutputAvgType::Instant and not m_output_every_step and
+            std::dynamic_pointer_cast<FieldPrev>(diag)!=nullptr) {
+          auto src = diag->get_params().get<std::string>("field_name");
+          while (m_alias_to_orig.count(src)==1) {
+            src = m_alias_to_orig.at(src);
+          }
+          EKAT_REQUIRE_MSG (m_field_mgrs.at(FromModel)->has_field(src) and m_diag_repo.count(src)==0,
+              "Error! shift(time=1) of a diagnostic is not available in an instant stream\n"
+              "       that does not write every step.\n"
+              " - stream name: " + m_stream_name + "\n"
+              " - request: " + name + "\n"
+              " - shifted operand: " + src + "\n"
+              "An instant stream evaluates diagnostics on output steps only, so the\n"
+              "shifted value would lag by one output interval, not one model step.\n"
+              "Use an averaged stream, which evaluates every step, or write every step.\n");
+        }
+
+        if (m_diag_repo.count(name)==0) {
+          repo_guard.added.push_back(name);
+        }
         m_diag_repo[name] = diag;
         // Add its deps to the list of fields to process (if not already in fm_model)
         bool deps_met = true;
@@ -1340,6 +1401,20 @@ process_requested_fields()
 
     done = remaining.size()==0;
   }
+
+  // IO only writes real-valued fields: catch int fields (e.g., mask.where(..)) here
+  for (const auto& name : written_names) {
+    const auto& f = fm_model->get_field(name);
+    EKAT_REQUIRE_MSG (f.data_type()==DataType::RealType,
+        "Error! Output fields must be real-valued.\n"
+        " - stream name: " + m_stream_name + "\n"
+        " - field name: " + name + "\n"
+        " - data type: " + e2str(f.data_type()) + "\n"
+        "To write an integer mask, convert it in the request: <name> := (" +
+        (m_alias_to_orig.count(name)==1 ? m_alias_to_orig.at(name) : name) + ")*1.0\n");
+  }
+
+  repo_guard.armed = false;
 }
 
 std::vector<std::string> AtmosphereOutput::
