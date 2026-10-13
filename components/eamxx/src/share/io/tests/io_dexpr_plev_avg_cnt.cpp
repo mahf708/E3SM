@@ -19,11 +19,8 @@
 #include <vector>
 
 /*
- * Two fields interpolated to the same pressure level must not share a
- * valid-sample count, since their inputs may carry different masks.
- *
- * NOTE: the outputs are requested by name, without ':='. An aliased output
- *       gets its own count anyway, and would not exercise this.
+ * Fields interpolated to the same pressure level share a valid-sample count,
+ * also when aliased, except for a field whose input carries a mask of its own.
  */
 
 namespace scream {
@@ -98,7 +95,7 @@ create_test_fm (const std::shared_ptr<const GridsManager>& gm,
 
 } // anonymous namespace
 
-TEST_CASE ("plev_diags_do_not_share_an_avg_count")
+TEST_CASE ("plev_diags_share_an_avg_count_unless_input_is_masked")
 {
   using namespace ShortFieldTagsNames;
   using namespace ekat::units;
@@ -130,6 +127,7 @@ TEST_CASE ("plev_diags_do_not_share_an_avg_count")
   });
   f_pl.set<std::vector<std::string>>("field_names",{
       "X_at_500hPa",
+      "C500 := C_at_500hPa",
       "Xmasked_at_500hPa",
   });
   auto& ctrl_pl = params.sublist("output_control");
@@ -166,19 +164,24 @@ TEST_CASE ("plev_diags_do_not_share_an_avg_count")
 
   scorpio::register_file(filename,scorpio::Read);
   REQUIRE (scorpio::has_var(filename,"X_at_500hPa"));
+  REQUIRE (scorpio::has_var(filename,"C500"));
   REQUIRE (scorpio::has_var(filename,"Xmasked_at_500hPa"));
-  // Each output gets its own count. CHECK, so a failure still reports the values below
-  CHECK (scorpio::has_var(filename,"avg_count_X_at_500hPa_ncol"));
+  // The unmasked fields share the count keyed on the level, alias included.
+  // CHECK, so a failure still reports the values below
+  CHECK (scorpio::has_var(filename,"avg_count_500hPa_ncol"));
+  CHECK_FALSE (scorpio::has_var(filename,"avg_count_X_at_500hPa_ncol"));
+  CHECK_FALSE (scorpio::has_var(filename,"avg_count_C500_ncol"));
+  CHECK_FALSE (scorpio::has_var(filename,"avg_count_ncol"));
+  // ... while the field with a masked input has its own
   CHECK (scorpio::has_var(filename,"avg_count_Xmasked_at_500hPa_ncol"));
-  // ... and the count keyed on the level is gone
-  CHECK_FALSE (scorpio::has_var(filename,"avg_count_500hPa_ncol"));
   scorpio::release_file(filename);
 
   {
     const auto layout2d = grid->get_2d_scalar_layout();
     Field xu(FieldIdentifier("X_at_500hPa",layout2d,K,gname));
     Field xm(FieldIdentifier("Xmasked_at_500hPa",layout2d,K,gname));
-    for (auto* f : {&xu,&xm}) {
+    Field c5(FieldIdentifier("C500",layout2d,K,gname));
+    for (auto* f : {&xu,&xm,&c5}) {
       f->allocate_view();
       f->get_header().get_tracking().update_time_stamp(t0);
     }
@@ -186,12 +189,14 @@ TEST_CASE ("plev_diags_do_not_share_an_avg_count")
     FieldReader reader;
     reader.set_file_specs(filename);
     reader.set_dim_decomp(grid->get_partitioned_dim_gids(),comm);
-    reader.set_fields({xu,xm});
+    reader.set_fields({xu,xm,c5});
     reader.read(0);
     xu.sync_to_host();
     xm.sync_to_host();
+    c5.sync_to_host();
     auto xu_h = xu.get_view<const Real*,Host>();
     auto xm_h = xm.get_view<const Real*,Host>();
+    auto c5_h = c5.get_view<const Real*,Host>();
 
     // Mean of the step numbers 1..nsteps
     Real expected = 0;
@@ -203,6 +208,7 @@ TEST_CASE ("plev_diags_do_not_share_an_avg_count")
       // The unmasked field is valid, so 500hPa is in range
       REQUIRE (xu_h(i)!=FILL);
       REQUIRE (xu_h(i)==Approx(expected));
+      REQUIRE (c5_h(i)==Approx(-1.0));
 
       // No valid samples: must be fill_value (it was 0 with a shared count)
       REQUIRE (xm_h(i)==FILL);

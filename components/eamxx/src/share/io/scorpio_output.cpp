@@ -1204,10 +1204,42 @@ process_requested_fields()
     // Add the field to the diag group
     diag_field.get_header().get_tracking().add_group("diagnostic");
 
-    // Like model fields: a diag gets its own avg count iff its output may be filled.
-    // NOTE: diags at the same pressure/height level cannot share a count, since
-    //       their inputs may carry different masks.
-    check_for_avg_cnt(diag_field);
+    // Some diags need some extra setup or trigger extra behaviors
+    std::string diag_avg_cnt_name = "";
+    auto& params = diag->get_params();
+    if (diag->name()=="FieldAtPressureLevel") {
+      diag_avg_cnt_name = "_"
+                        + params.get<std::string>("pressure_value")
+                        + params.get<std::string>("pressure_units");
+      m_track_avg_cnt |= m_avg_type!=OutputAvgType::Instant;
+    } else if (diag->name()=="FieldAtHeight") {
+      if (params.get<std::string>("surface_reference")=="sealevel") {
+        diag_avg_cnt_name = "_"
+                          + params.get<std::string>("height_value")
+                          + params.get<std::string>("height_units") + "_above_sealevel";
+        m_track_avg_cnt |= m_avg_type!=OutputAvgType::Instant;
+      }
+    } else if (diag->name()=="AerosolOpticalDepth550nm") {
+      m_track_avg_cnt = m_track_avg_cnt || m_avg_type!=OutputAvgType::Instant;
+      diag_avg_cnt_name = "_" + diag->name();
+    }
+
+    // Diags at the same level share an avg count, unless their input has a mask of its own
+    if (diag_avg_cnt_name!="" and params.isParameter("field_name")) {
+      const auto& f_in = fm_model->get_field(params.get<std::string>("field_name"));
+      if (f_in.has_valid_mask() or f_in.get_header().may_be_filled()) {
+        diag_avg_cnt_name = "";
+      }
+    }
+    // Like model fields: any other diag gets its own avg count iff its output may be filled
+    if (diag_avg_cnt_name=="") {
+      check_for_avg_cnt(diag_field);
+    }
+
+    // If specified, set avg_cnt tracking for this diagnostic.
+    if (m_track_avg_cnt) {
+      m_field_to_avg_cnt_suffix.emplace(diag_field.name(),diag_avg_cnt_name);
+    }
   };
 
   // Now process each requested field, if possible. We can process a field if either:
@@ -1257,8 +1289,13 @@ process_requested_fields()
           const auto& orig = fm_model->get_field(m_alias_to_orig[name]);
           auto alias = orig.alias(name);
           fm_model->add_field(alias);
-          // The stream looks up the avg count by the name it writes, i.e., the alias
-          check_for_avg_cnt(alias);
+          // An alias is masked like its target: use the same avg count, or one
+          // named after the alias if the target has a count of its own
+          auto cnt_it = m_field_to_avg_cnt_suffix.find(orig.name());
+          if (cnt_it!=m_field_to_avg_cnt_suffix.end()) {
+            const bool own_cnt = cnt_it->second=="_"+orig.name();
+            m_field_to_avg_cnt_suffix.emplace(name, own_cnt ? "_"+name : cnt_it->second);
+          }
           remove_these.insert(name);
         }
       } else {
