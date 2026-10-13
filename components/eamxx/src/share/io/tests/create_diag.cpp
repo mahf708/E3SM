@@ -478,6 +478,44 @@ TEST_CASE("create_diag")
     REQUIRE (d5->get_params().get<std::string>("arg2")=="(-qv)");
   }
 
+  SECTION ("dexpr_not_hijacked_by_underscore_patterns") {
+    // The underscore patterns must not match the tail of an expression
+    auto d1 = create_diagnostic("T_mid-T_mid_prev",grid);
+    REQUIRE (std::dynamic_pointer_cast<BinaryOp>(d1)!=nullptr);
+    REQUIRE (d1->get_params().get<std::string>("arg1")=="T_mid");
+    REQUIRE (d1->get_params().get<std::string>("arg2")=="T_mid_prev");
+    REQUIRE (d1->get_params().get<std::string>("binary_op")=="minus");
+
+    auto d2 = create_diagnostic("qv/T_mid_at_500hPa",grid);
+    REQUIRE (std::dynamic_pointer_cast<BinaryOp>(d2)!=nullptr);
+    REQUIRE (d2->get_params().get<std::string>("arg1")=="qv");
+    REQUIRE (d2->get_params().get<std::string>("arg2")=="T_mid_at_500hPa");
+
+    auto d3 = create_diagnostic("273.15 + T_mid_at_500hPa",grid);
+    REQUIRE (std::dynamic_pointer_cast<BinaryOp>(d3)!=nullptr);
+    REQUIRE (d3->get_params().get<std::string>("binary_op")=="plus");
+    REQUIRE (d3->get_params().get<std::string>("arg2")=="T_mid_at_500hPa");
+
+    auto d4 = create_diagnostic("(qc+qv)*z_mid",grid);
+    REQUIRE (std::dynamic_pointer_cast<BinaryOp>(d4)!=nullptr);
+    REQUIRE (d4->get_params().get<std::string>("arg1")=="(qc+qv)");
+    REQUIRE (d4->get_params().get<std::string>("arg2")=="z_mid");
+
+    // Underscore names are unchanged, including the sign of a number
+    auto l1 = create_diagnostic("T_mid_where_qv_gt_1e-6",grid);
+    REQUIRE (std::dynamic_pointer_cast<ConditionalSampling>(l1)!=nullptr);
+    REQUIRE (l1->get_params().get<std::string>("condition_rhs")=="1e-6");
+    REQUIRE_FALSE (l1->get_params().isParameter("from_expression"));
+    auto l2 = create_diagnostic("T_mid_where_qv_gt_-1",grid);
+    REQUIRE (l2->get_params().get<std::string>("condition_rhs")=="-1");
+    auto l3 = create_diagnostic("T_mid_minus_T_mid_prev",grid);
+    REQUIRE (std::dynamic_pointer_cast<BinaryOp>(l3)!=nullptr);
+    REQUIRE (l3->get_params().get<std::string>("arg2")=="T_mid_prev");
+    auto l4 = create_diagnostic("T_mid_where_qv_gt_1e-6_at_500hPa",grid);
+    REQUIRE (std::dynamic_pointer_cast<FieldAtPressureLevel>(l4)!=nullptr);
+    REQUIRE (l4->get_params().get<std::string>("field_name")=="T_mid_where_qv_gt_1e-6");
+  }
+
   SECTION ("dexpr_histogram_edges") {
     // Edges written with an exponent (1e-4 used to be rejected)
     auto h = create_diagnostic("qc.histogram(bins=[0,1e-5,1e-4])",grid);
