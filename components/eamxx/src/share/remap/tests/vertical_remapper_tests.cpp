@@ -621,7 +621,8 @@ TEST_CASE ("vertical_remapper_filled_src") {
   auto p_tgt    = create_p("p_int",tgt_grid,LEVP,100, 50);
 
   // The filled src entries: one level in col 0 (and, for vectors, not in the last cmp)
-  const int kfill = 2;
+  // NOTE: not the second to last level, or the last tgt level would be filled too
+  const int kfill = 1;
   auto is_filled = [&](const int icol, const int icmp, const int k) {
     return icol==0 and icmp<vec_dim-1 and k==kfill;
   };
