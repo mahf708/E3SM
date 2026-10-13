@@ -162,7 +162,8 @@ registration_ends_impl ()
       // for LinInterp lookup. If the src vtag is LEVP, we grab the vtag from the tgt layout.
       // This way, if the tags differ we are GUARANTEED we'll be using the grid with Model vkind.
       // Also, add mask tracking to the target field. The mask tracks tgt levels that are outside the
-      // bounds of the src pressure field, and hence cannot be recovered by interpolation.
+      // bounds of the src pressure field, and hence cannot be recovered by interpolation, as well as
+      // tgt levels interpolated from a filled src level.
 
       ft.li_vtag = ft.src_vtag == LEVP ? ft.tgt_vtag : ft.src_vtag;
 
@@ -170,6 +171,12 @@ registration_ends_impl ()
       ft.packs_supported = src.get_header().get_alloc_properties().is_compatible<PackT>() and
                            tgt.get_header().get_alloc_properties().is_compatible<PackT>() and
                            m_packs_supported[ft.src_vtag] and m_packs_supported[ft.tgt_vtag];
+
+      // Filled src levels yield filled tgt levels, regardless of the extrapolation type
+      ft.fill_aware = src.has_valid_mask() or src.get_header().may_be_filled();
+      if (ft.fill_aware) {
+        tgt.get_header().set_may_be_filled(true);
+      }
 
       if (m_etype_top==Mask or m_etype_bot==Mask) {
         // NOTE: for now we assume that masking is determined only by the COL,LEV location in space
@@ -193,8 +200,7 @@ registration_ends_impl ()
         }
         // Unmasked fields with the same layout share one mask (the extrapolation mask
         // only depends on the pressure profiles). A field that may be filled gets its own.
-        const bool own_mask = src.has_valid_mask() or src.get_header().may_be_filled();
-        const auto mask_name = own_mask
+        const auto mask_name = ft.fill_aware
           ? m_tgt_grid->name() + "_" + src.name() + "_mask"
           : m_tgt_grid->name() + "_" + ekat::join(tagdim_names,"_") + "_mask";
         auto& mask = m_masks[mask_name];
@@ -419,7 +425,7 @@ void VerticalRemapper::remap_fwd_impl ()
         apply_vertical_interpolation(m_lin_interp_scalar.at(type.li_vtag),f_src,f_tgt,x_src,x_tgt);
       }
       // Mask the tgt levels that were interpolated from a filled src level
-      if (f_src.get_header().may_be_filled()) {
+      if (type.fill_aware) {
         mask_fill_contaminated(f_src,f_tgt,x_src,x_tgt);
       }
       extrapolate(f_src,f_tgt,x_src,x_tgt);
@@ -595,7 +601,7 @@ mask_fill_contaminated (const Field& f_src,
                         const Field& p_tgt) const
 {
   if (m_timers_enabled)
-    start_timer(name() + " refill");
+    start_timer(name() + " mask filled");
 
   using TPF = ekat::TeamPolicyFactory<DefaultDevice::execution_space>;
 
@@ -649,9 +655,9 @@ mask_fill_contaminated (const Field& f_src,
         if (not tgt1d)
           x_tgt = ekat::subview(p_tgt2d_v,icol);
 
-        auto refill = [&](const int ilev) {
+        auto mask_lev = [&](const int ilev) {
           const auto x = x_tgt[ilev];
-          // Outside the src range, extrapolate() takes over
+          // Outside the src range, there is no interpolation
           if (x<x_src[0] or x>x_src[nlevs_src-1])
             return;
           // Bracket by bisection (x_src is increasing)
@@ -660,13 +666,14 @@ mask_fill_contaminated (const Field& f_src,
             const int mid = (lo+hi)/2;
             if (x_src[mid]<=x) lo = mid; else hi = mid;
           }
-          if (f_src_v(icol,lo)==fill_val or f_src_v(icol,hi)==fill_val) {
+          // NOTE: if x==x_src[lo], the hi level has zero weight, and does not matter
+          if (f_src_v(icol,lo)==fill_val or (x>x_src[lo] and f_src_v(icol,hi)==fill_val)) {
             f_tgt_v(icol,ilev) = fill_val;
             if (has_mask)
               mask_v(icol,ilev) = 0;
           }
         };
-        Kokkos::parallel_for (Kokkos::TeamVectorRange(team,nlevs_tgt), refill);
+        Kokkos::parallel_for (Kokkos::TeamVectorRange(team,nlevs_tgt), mask_lev);
       };
       Kokkos::parallel_for("VerticalRemapper::mask_fill_contaminated",policy,lambda);
       break;
@@ -694,7 +701,7 @@ mask_fill_contaminated (const Field& f_src,
         if (not tgt1d)
           x_tgt = ekat::subview(p_tgt2d_v,icol);
 
-        auto refill = [&](const int ilev) {
+        auto mask_lev = [&](const int ilev) {
           const auto x = x_tgt[ilev];
           if (x<x_src[0] or x>x_src[nlevs_src-1])
             return;
@@ -703,13 +710,13 @@ mask_fill_contaminated (const Field& f_src,
             const int mid = (lo+hi)/2;
             if (x_src[mid]<=x) lo = mid; else hi = mid;
           }
-          if (f_src_v(icol,icmp,lo)==fill_val or f_src_v(icol,icmp,hi)==fill_val) {
+          if (f_src_v(icol,icmp,lo)==fill_val or (x>x_src[lo] and f_src_v(icol,icmp,hi)==fill_val)) {
             f_tgt_v(icol,icmp,ilev) = fill_val;
             if (has_mask)
               mask_v(icol,icmp,ilev) = 0;
           }
         };
-        Kokkos::parallel_for (Kokkos::TeamVectorRange(team,nlevs_tgt), refill);
+        Kokkos::parallel_for (Kokkos::TeamVectorRange(team,nlevs_tgt), mask_lev);
       };
       Kokkos::parallel_for("VerticalRemapper::mask_fill_contaminated",policy,lambda);
       break;
@@ -722,7 +729,7 @@ mask_fill_contaminated (const Field& f_src,
   }
 
   if (m_timers_enabled)
-    stop_timer(name() + " refill");
+    stop_timer(name() + " mask filled");
 }
 
 void VerticalRemapper::

@@ -72,6 +72,36 @@ build_src_grid (const ekat::Comm& comm, const int ngdofs)
   return grid;
 }
 
+// Remap f=gid: every tgt dof must get the average of its two src dofs
+void check_remap (const std::shared_ptr<HorizontalRemapper>& remap)
+{
+  using gid_type = AbstractGrid::gid_type;
+
+  auto src_grid = remap->get_src_grid();
+  auto tgt_grid = remap->get_tgt_grid();
+
+  FieldIdentifier fid("f",src_grid->get_2d_scalar_layout(),ekat::units::none,src_grid->name());
+  Field src(fid);
+  src.allocate_view();
+  auto src_h = src.get_view<Real*,Host>();
+  auto src_gids_h = src_grid->get_dofs_gids().get_view<const gid_type*,Host>();
+  for (int i=0; i<src_grid->get_num_local_dofs(); ++i) {
+    src_h(i) = src_gids_h(i);
+  }
+  src.sync_to_dev();
+
+  auto tgt = remap->register_field_from_src(src);
+  remap->registration_ends();
+  remap->remap_fwd();
+
+  tgt.sync_to_host();
+  auto tgt_h = tgt.get_view<const Real*,Host>();
+  auto tgt_gids_h = tgt_grid->get_dofs_gids().get_view<const gid_type*,Host>();
+  for (int i=0; i<tgt_grid->get_num_local_dofs(); ++i) {
+    REQUIRE (tgt_h(i)==tgt_gids_h(i)+0.5);
+  }
+}
+
 // Mimic VerticalRemapper::create_tgt_grid: same GIDs, different object
 std::shared_ptr<AbstractGrid>
 clone_as_vremap_tgt (const std::shared_ptr<AbstractGrid>& src_grid)
@@ -95,7 +125,7 @@ TEST_CASE("horiz_remap_shared_map_file")
   root_print (" |   Horiz remap: two remappers, one map     |\n",comm);
   root_print (" +-------------------------------------------+\n\n",comm);
 
-  // The TEST_CASE body runs once per SECTION: init/finalize pio only once
+  // NOTE: the TEST_CASE body runs once per SECTION
   if (not scorpio::is_subsystem_inited()) {
     scorpio::init_subsystem(comm);
   }
@@ -119,6 +149,12 @@ TEST_CASE("horiz_remap_shared_map_file")
 
     REQUIRE (remap_clone->get_src_grid()->get_num_global_dofs()==ngdofs_src);
     REQUIRE (remap_clone->get_tgt_grid()->get_num_global_dofs()==ngdofs_tgt);
+    // The tgt grid has the vertical configuration of the grid the remapper was built from
+    REQUIRE (remap_plain->get_tgt_grid()->get_num_vertical_levels()==20);
+    REQUIRE (remap_clone->get_tgt_grid()->get_num_vertical_levels()==10);
+
+    check_remap(remap_plain);
+    check_remap(remap_clone);
   }
 
   SECTION ("clone first, plain second") {
@@ -130,19 +166,9 @@ TEST_CASE("horiz_remap_shared_map_file")
 
     REQUIRE (remap_plain->get_src_grid()->get_num_global_dofs()==ngdofs_src);
     REQUIRE (remap_plain->get_tgt_grid()->get_num_global_dofs()==ngdofs_tgt);
-  }
 
-  // A grid that is neither end of the map is an error
-  SECTION ("grid matching neither end is an error") {
-    auto keep_alive = std::make_shared<HorizontalRemapper>(src_grid,filename);
-    auto bogus = build_src_grid(comm, ngdofs_src);
-    auto bogus_dofs_h = bogus->get_dofs_gids().get_view<AbstractGrid::gid_type*,Host>();
-    for (int i=0; i<bogus->get_num_local_dofs(); ++i) {
-      bogus_dofs_h(i) += 1000;
-    }
-    bogus->get_dofs_gids().sync_to_dev();
-
-    REQUIRE_THROWS (std::make_shared<HorizontalRemapper>(bogus,filename));
+    check_remap(remap_clone);
+    check_remap(remap_plain);
   }
 
   if (scorpio::is_subsystem_inited()) {

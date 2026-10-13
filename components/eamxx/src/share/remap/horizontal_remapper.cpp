@@ -55,18 +55,13 @@ HorizontalRemapper (const grid_ptr_type& grid,
   // Horiz remappers are built from a map file, which only goes in one direction
   m_bwd_allowed = false;
 
-  // Which end of the map is this grid? Compare GIDs, not pointers: the remap data
-  // may have been created by another remapper, from a grid with the same GIDs but
-  // a different object (e.g., the tgt grid of a vertical remapper).
-  const bool same_as_src = grids_have_same_gids(grid,m_remap_data->m_src_grid);
-  const bool same_as_tgt = grids_have_same_gids(grid,m_remap_data->m_tgt_grid);
-  EKAT_REQUIRE_MSG (same_as_src or same_as_tgt,
-      "Error! Grid is neither end of the map in this remap file.\n"
-      " - remapper: " + name() + "\n"
-      " - grid name: " + grid->name() + "\n"
-      " - map src grid: " + m_remap_data->m_src_grid->name() + "\n"
-      " - map tgt grid: " + m_remap_data->m_tgt_grid->name() + "\n");
-  auto built_from_src = same_as_src;
+  // The remap data may have been created by another remapper, from a grid with the
+  // same GIDs but a different object (e.g., the tgt grid of a vertical remapper),
+  // so if the grid is neither of the stored ones, compare GIDs.
+  // NOTE: the repo already checked that the grid matches one of the two.
+  auto built_from_src = grid==m_remap_data->m_src_grid or
+                        (grid!=m_remap_data->m_tgt_grid and
+                         grids_have_same_gids(grid,m_remap_data->m_src_grid));
   // The grids really only matter for the horiz part. We may have 2+ remappers with
   // grids that only differ in terms of number of levs. Such remappers cannot
   // store the same generated grid.
