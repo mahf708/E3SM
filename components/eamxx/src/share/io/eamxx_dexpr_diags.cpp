@@ -8,8 +8,6 @@
 
 #include <ekat_assert.hpp>
 
-#include <array>
-#include <charconv>
 #include <map>
 #include <string>
 #include <type_traits>
@@ -119,21 +117,6 @@ std::string literal_str (const ast::Expression& e)
     return s->value;
   }
   unsupported("expected a literal",e);
-}
-
-// A histogram bin edge, in decimal notation: the Histogram diag cannot parse
-// an exponent, which is how dexpr renders small/large numbers (e.g., 1e-04)
-std::string bin_edge_str (const ast::Expression& e)
-{
-  if (const auto* f = as<ast::FloatLiteral>(e)) {
-    std::array<char,512> buf {};
-    const auto [end,ec] = std::to_chars(buf.data(),buf.data()+buf.size(),
-                                        f->value,std::chars_format::fixed);
-    if (ec==std::errc{}) {
-      return std::string(buf.data(),end);
-    }
-  }
-  return literal_str(e);
 }
 
 int int_arg (const ast::Expression& e, const std::string& ctx)
@@ -478,15 +461,18 @@ void translate_call (const Call& call, const ast::Expression& self,
     EKAT_REQUIRE_MSG (bins!=nullptr and bins->elements.size()>=2,
         "Error! histogram() takes 'bins', an array of at least two edges.\n"
         " - expression: " + ast::to_string(self) + "\n");
-    // The diag re-splits on '_', so edges must survive: no exponents or signs.
+    // The diag splits the edges on '_' and reads each one as a number, so
+    // signs and exponents are fine as dexpr renders them (e.g., -2, 1e-05)
     std::string config;
     for (size_t i=0; i<bins->elements.size(); ++i) {
-      const auto edge = bin_edge_str(*bins->elements[i]);
-      EKAT_REQUIRE_MSG (edge.find_first_not_of("0123456789.")==std::string::npos,
-          "Error! Histogram bin edges must be non-negative decimals.\n"
+      const auto& edge = *bins->elements[i];
+      const auto* u = as<ast::UnaryExpression>(edge);
+      const auto& num = (u!=nullptr and u->op==TokenTypes::Minus) ? *u->right : edge;
+      EKAT_REQUIRE_MSG (as<ast::IntegerLiteral>(num) or as<ast::FloatLiteral>(num),
+          "Error! Histogram bin edges must be numbers.\n"
           " - expression: " + ast::to_string(self) + "\n"
-          " - edge: " + edge + "\n");
-      config += (i==0 ? "" : "_") + edge;
+          " - edge: " + ast::to_string(edge) + "\n");
+      config += (i==0 ? "" : "_") + operand_name(edge);
     }
     diag_name = "Histogram";
     params.set<std::string>("bin_configuration",config);

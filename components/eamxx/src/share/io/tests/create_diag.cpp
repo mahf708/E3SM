@@ -6,6 +6,8 @@
 #include "share/io/eamxx_io_utils.hpp"
 #include "share/grid/point_grid.hpp"
 
+#include <ekat_string_utils.hpp>
+
 namespace scream {
 
 TEST_CASE("create_diag")
@@ -390,12 +392,9 @@ TEST_CASE("create_diag")
     auto d2 = create_diagnostic("T_mid.histogram(bins=[0,1.5,2])",grid);
     REQUIRE (std::dynamic_pointer_cast<Histogram>(d2)!=nullptr);
     REQUIRE (d2->get_params().get<std::string>("bin_configuration")=="0_1.5_2");
-    // Edges are passed down in decimal notation, so exponents are fine...
+    // Edges are passed down as dexpr renders them
     auto d2b = create_diagnostic("T_mid.histogram(bins=[0,1e3])",grid);
-    REQUIRE (d2b->get_params().get<std::string>("bin_configuration")=="0_1000");
-    // ...no matter how large
-    auto d2c = create_diagnostic("T_mid.histogram(bins=[0,1e30])",grid);
-    REQUIRE (d2c->get_params().get<std::string>("bin_configuration").find_first_not_of("0123456789._")==std::string::npos);
+    REQUIRE (d2b->get_params().get<std::string>("bin_configuration")=="0_1000.0");
     REQUIRE_THROWS (create_diagnostic("T_mid.histogram(bins=[0])",grid));
 
     auto d3 = create_diagnostic("T_mid.zonal_mean(bins=20)",grid);
@@ -479,13 +478,22 @@ TEST_CASE("create_diag")
   }
 
   SECTION ("dexpr_histogram_edges") {
-    // Edges written with an exponent (1e-4 used to be rejected)
-    auto h = create_diagnostic("qc.histogram(bins=[0,1e-5,1e-4])",grid);
-    REQUIRE (h->get_params().get<std::string>("bin_configuration")=="0_0.00001_0.0001");
-    auto h2 = create_diagnostic("qc.histogram(bins=[0.5,1e15])",grid);
-    REQUIRE (h2->get_params().get<std::string>("bin_configuration")=="0.5_1000000000000000");
-    // Still no negative edges
-    REQUIRE_THROWS (create_diagnostic("qc.histogram(bins=[-1,1])",grid));
+    // The edges, as the Histogram diag reads them back from its configuration
+    auto edges = [&](const std::string& expr) {
+      auto h = create_diagnostic(expr,grid);
+      std::vector<double> vals;
+      for (const auto& s : ekat::split(h->get_params().get<std::string>("bin_configuration"),"_")) {
+        vals.push_back(std::stod(s));
+      }
+      return vals;
+    };
+    // Small edges (1e-5 used to be rejected), large ones, and negative ones
+    REQUIRE (edges("qc.histogram(bins=[0,1e-5,1e-4])")==std::vector<double>{0,1e-5,1e-4});
+    REQUIRE (edges("qc.histogram(bins=[0.5,1e15,1e30])")==std::vector<double>{0.5,1e15,1e30});
+    REQUIRE (edges("qc.histogram(bins=[-1.5,-1e-3,0,2])")==std::vector<double>{-1.5,-1e-3,0,2});
+    // Edges must be numbers, in increasing order
+    REQUIRE_THROWS (create_diagnostic("qc.histogram(bins=[qv,1])",grid));
+    REQUIRE_THROWS (create_diagnostic("qc.histogram(bins=[1,-1])",grid));
   }
 
   SECTION ("dexpr_leaves_plain_names_alone") {

@@ -168,9 +168,8 @@ Notes:
   operation on `mask`, which per the bullet above cannot be multiplied.
 - `X.tend()` is shorthand for `(X - X.shift(time=1)).over_dt()`, and inherits
   the `over_dt` restriction above.
-- Histogram bin edges must be non-negative. They may be written with an
-  exponent (`bins=[0,1e-5,1e-4]`); the edges are handed to the diagnostic in
-  plain decimal notation, so any non-negative number works.
+- Histogram bin edges are numbers in increasing order. They may be negative,
+  and may be written with an exponent (`bins=[-1,0,1e-5,1e-4]`).
 
 Named quantities are not operations, and stay plain names in an expression:
 `LiqWaterPath`, `RelativeHumidity`, `z_mid`, `dz`, `precip_liq_surf_mass_flux`,
