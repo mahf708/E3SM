@@ -392,6 +392,13 @@ TEST_CASE ("io_with_expressions")
     REQUIRE_THROWS (om_both.setup(fm,gm->get_grid_names()));
   }
   {
+    // ...or the name is introduced in the 'aliases' section
+    auto both = output_params("io_dexpr_collision",gname,{"out := (Rair*qv)"},{"Rair := T_mid"});
+    OutputManager om_both;
+    om_both.initialize(comm,both,t0,false);
+    REQUIRE_THROWS (om_both.setup(fm,gm->get_grid_names()));
+  }
+  {
     // The constant alone is fine
     auto cst = output_params("io_dexpr_constant",gname,{"x := T_mid*gravit"});
     OutputManager om_cst;
