@@ -634,6 +634,7 @@ TEST_CASE ("vertical_remapper_filled_src") {
     const bool vec = f.rank()==3;
     const int nlevs = f.get_header().get_identifier().get_layout().dims().back();
     const bool masked = f.has_valid_mask();
+    if (masked) f.get_valid_mask().sync_to_host();
     for (int i=0; i<ncols; ++i) {
       for (int j=0; j<(vec ? vec_dim : 1); ++j) {
         for (int k=0; k<nlevs; ++k) {
