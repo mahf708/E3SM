@@ -85,6 +85,11 @@ public:
   // Compute the diagnostic (skips if inputs have not changed since last call)
   void compute (const util::TimeStamp& ts);
 
+  // Number of calls to compute(), and number of those that reached compute_impl()
+  // (i.e., that were not skipped because the inputs had not changed)
+  long long get_num_compute_calls () const { return m_num_compute_calls; }
+  long long get_num_compute_impl  () const { return m_num_compute_impl;  }
+
 protected:
 
   // Derived classes override this for any setup needed after fields are set.
@@ -113,6 +118,9 @@ protected:
   std::map<std::string,Field>   m_fields_in;
 
   bfbhash::HashType             m_last_eval_ts_hash = 0;
+
+  long long m_num_compute_calls = 0;
+  long long m_num_compute_impl  = 0;
 
   bool m_is_initialized = false;
 };
