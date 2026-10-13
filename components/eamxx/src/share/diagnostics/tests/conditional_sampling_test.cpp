@@ -315,7 +315,7 @@ TEST_CASE("conditional_sampling") {
         REQUIRE (views_are_equal(d2.get_valid_mask(),mask1));
 
         // Where the mask is 0, the diag is fill_value
-        Field expected = x.clone("expected");
+        Field expected = x.clone("expected",CloneFlags::CopyData);
         expected.deep_copy(fv,mask1,true);
         REQUIRE (views_are_equal(d2,expected));
       }

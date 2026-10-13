@@ -258,8 +258,8 @@ TEST_CASE ("masked_conditional_sampling")
     params.set<std::string>("filename_prefix","io_dexpr_masks_cycle");
     params.set<std::string>("averaging_type","AVERAGE");
     params.sublist("fields").sublist(grid->name()).set<std::vector<std::string>>("field_names",{
-        "c1 := c2",
-        "c2 := c1",
+        "u := v",
+        "v := u",
     });
     auto& ctrl_pl = params.sublist("output_control");
     ctrl_pl.set<std::string>("frequency_units","nsteps");
