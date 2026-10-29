@@ -55,6 +55,19 @@ fields:
 
       # --- Composition ------------------------------------------------------
       - cold_T    := T_mid.where(T_mid<273.15).mean('lev')
+      - LiqNumberPath
+      - IceNumberPath
+      - RainNumberPath
+      - AeroComCldTop_T_mid
+      - AeroComCldTop_p_mid
+      - AeroComCldTop_cldfrac_ice
+      - AeroComCldTop_cldfrac_liq
+      - AeroComCldTop_cdnc
+      - AeroComCldTop_eff_radius_qc
+      - AeroComCldTop_eff_radius_qi
+      - AeroComCldTop_cldfrac_tot
+      - AeroComCldTop_nc
+      - AeroComCldTop_ni
 
       # --- Notes -------------------------------------------------------------
       # A negative threshold, and bin edges that are negative or have an exponent.
