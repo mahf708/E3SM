@@ -3,7 +3,6 @@
 #include "aerocom_cld_util.hpp"
 #include "share/physics/eamxx_common_physics_functions.hpp"
 
-#include <ekat_team_policy_utils.hpp>
 #include <string>
 
 namespace scream {
@@ -61,10 +60,6 @@ AeroComCld(const ekat::Comm &comm,
    "ni"             ,
   };
 
-  // A field to store dz
-  FieldIdentifier m_dz_fid("dz", m_grid->get_3d_scalar_layout(LEV), m, m_grid->name());
-  m_dz = Field(m_dz_fid,true);
-
   // Construct and allocate the output field
   FieldIdentifier fid(name() + m_topbot, vector2d, none, m_grid->name());
   m_diagnostic_output = Field(fid);
@@ -89,9 +84,8 @@ void AeroComCld::compute_impl()
    * equation 13, the column counterpart. The order is reversed to calculate
    * cloud-bottom properties as well.
    */
-  using KT  = KokkosTypes<DefaultDevice>;
-  using MT  = typename KT::MemberType;
-  using TPF = ekat::TeamPolicyFactory<typename KT::ExeSpace>;
+  using KT          = KokkosTypes<DefaultDevice>;
+  using RangePolicy = Kokkos::RangePolicy<typename KT::ExeSpace>;
 
   using PF = scream::PhysicsFunctions<DefaultDevice>;
 
@@ -108,8 +102,6 @@ void AeroComCld::compute_impl()
   const auto nc   = m_fields_in.at("nc").get_view<const Real **>();
   const auto ni   = m_fields_in.at("ni").get_view<const Real **>();
 
-  auto dz = m_dz.get_view<Real **>();
-
   // Get gravity acceleration constant from constants
   using physconst = scream::physics::Constants<Real>;
 
@@ -119,12 +111,8 @@ void AeroComCld::compute_impl()
 
   const int ncols = m_grid->get_num_local_dofs();
   const int nlevs = m_grid->get_num_vertical_levels();
-  const auto policy = TPF::get_default_team_policy(ncols, nlevs);
 
   const auto out = m_diagnostic_output.get_view<Real **>();
-
-  // zero out the outputs
-  Kokkos::deep_copy(out, 0.0);
 
   bool is_top     = (m_topbot == "Top");
 
@@ -140,9 +128,11 @@ void AeroComCld::compute_impl()
   auto o_ni            = ekat::subview_1(out, m_index_map["ni"]);
   auto o_cldfrac_tot   = ekat::subview_1(out, m_index_map["cldfrac_tot"]);
 
+  // One thread per column, as in RRTMGP's compute_aerocom_cloudtop: the loop over
+  // levels is serial, and its sums must be done once per column, not once per thread
   Kokkos::parallel_for(
-      "Compute " + m_diagnostic_output.name(), policy, KOKKOS_LAMBDA(const MT &team) {
-        const int icol = team.league_rank();
+      "Compute " + m_diagnostic_output.name(), RangePolicy(0, ncols),
+      KOKKOS_LAMBDA(const int icol) {
         // Subview the inputs at icol
         auto tmid_icol = ekat::subview(tmid, icol);
         auto pden_icol = ekat::subview(pden, icol);
@@ -156,13 +146,13 @@ void AeroComCld::compute_impl()
         auto nc_icol   = ekat::subview(nc, icol);
         auto ni_icol   = ekat::subview(ni, icol);
 
-        // We need dz too
-        auto dz_icol = ekat::subview(dz, icol);
-        PF::calculate_dz(team, pden_icol, pmid_icol, tmid_icol, qv_icol,
-                         dz_icol);
-
         // Initialize the 1D "clear fraction" as 1 (totally clear)
         auto clr_icol = 1.0;
+
+        // The sums for this column, written to the output after the loop
+        Real s_tmid = 0, s_pmid = 0, s_cldfrac_ice = 0, s_cldfrac_liq = 0,
+             s_cdnc = 0, s_nc = 0, s_ni = 0, s_eff_radius_qc = 0,
+             s_eff_radius_qi = 0;
 
         // Loop over all layers in serial (due to accumulative
         // product), starting at 2 (second highest) layer because the
@@ -190,21 +180,23 @@ void AeroComCld::compute_impl()
             /* In general, converting a 3D property X to a 2D cloud-top
              * counterpart x follows: x(i) += X(i,k) * weights * Phase
              * but X and Phase are not always needed */
-            o_tmid(icol) += tmid_icol(ilay) * wts;
-            o_pmid(icol) += pmid_icol(ilay) * wts;
-            o_cldfrac_ice(icol) += (1.0 - phi) * wts;
-            o_cldfrac_liq(icol) += phi * wts;
+            s_tmid += tmid_icol(ilay) * wts;
+            s_pmid += pmid_icol(ilay) * wts;
+            s_cldfrac_ice += (1.0 - phi) * wts;
+            s_cldfrac_liq += phi * wts;
             // cdnc
             /* We need to convert nc from 1/mass to 1/volume first, and
              * from grid-mean to in-cloud, but after that, the
              * calculation follows the general logic */
-            auto cdnc = nc_icol(ilay) * pden_icol(ilay) / dz_icol(ilay) /
+            auto dz = PF::calculate_dz(pden_icol(ilay), pmid_icol(ilay),
+                                       tmid_icol(ilay), qv_icol(ilay));
+            auto cdnc = nc_icol(ilay) * pden_icol(ilay) / dz /
                         physconst::gravit.value / cld_icol(ilay);
-            o_cdnc(icol) += cdnc * phi * wts;
-            o_nc(icol) += nc_icol(ilay) * phi * wts;
-            o_ni(icol) += ni_icol(ilay) * (1.0 - phi) * wts;
-            o_eff_radius_qc(icol) += rel_icol(ilay) * phi * wts;
-            o_eff_radius_qi(icol) += rei_icol(ilay) * (1.0 - phi) * wts;
+            s_cdnc += cdnc * phi * wts;
+            s_nc += nc_icol(ilay) * phi * wts;
+            s_ni += ni_icol(ilay) * (1.0 - phi) * wts;
+            s_eff_radius_qc += rel_icol(ilay) * phi * wts;
+            s_eff_radius_qi += rei_icol(ilay) * (1.0 - phi) * wts;
             // Reset clr_icol to clr_tmp to accumulate
             clr_icol = clr_tmp;
           }
@@ -219,6 +211,16 @@ void AeroComCld::compute_impl()
             topbot_calcs(ilay);
           }
         }
+
+        o_tmid(icol)          = s_tmid;
+        o_pmid(icol)          = s_pmid;
+        o_cldfrac_ice(icol)   = s_cldfrac_ice;
+        o_cldfrac_liq(icol)   = s_cldfrac_liq;
+        o_cdnc(icol)          = s_cdnc;
+        o_nc(icol)            = s_nc;
+        o_ni(icol)            = s_ni;
+        o_eff_radius_qc(icol) = s_eff_radius_qc;
+        o_eff_radius_qi(icol) = s_eff_radius_qi;
 
         // After the serial loop over levels, the cloudy fraction is
         // defined as (1 - clr_icol). This is true because
