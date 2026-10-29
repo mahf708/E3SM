@@ -4,11 +4,212 @@
 #include "share/diagnostics/register_diagnostics.hpp"
 #include "share/field/field_utils.hpp"
 #include "share/grid/point_grid.hpp"
+#include "share/physics/eamxx_common_physics_functions.hpp"
+#include "share/physics/physics_constants.hpp"
 #include "share/core/eamxx_setup_random_test.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <limits>
 
 namespace scream {
 
-TEST_CASE("aerocom_cld") {
+namespace {
+
+using HostOutput = Kokkos::View<Real**,Kokkos::HostSpace>;
+
+// A host, serial reference of the AeroComCld algorithm: the arithmetic of the kernel,
+// in the same order, one column at a time. Like the kernel, the overlap at layer k is
+// computed against layer k-1 for both kinds. Outputs are indexed as in AeroComCldDiagUtil.
+HostOutput aerocom_reference (const std::string& topbot,
+                              const std::map<std::string,Field>& fields)
+{
+  using PF = PhysicsFunctions<HostDevice>;
+  using physconst = physics::Constants<Real>;
+
+  for (const auto& it : fields) {
+    it.second.sync_to_host();
+  }
+  const auto tmid = fields.at("T_mid").get_view<const Real**,Host>();
+  const auto pden = fields.at("pseudo_density").get_view<const Real**,Host>();
+  const auto pmid = fields.at("p_mid").get_view<const Real**,Host>();
+  const auto qv   = fields.at("qv").get_view<const Real**,Host>();
+  const auto qc   = fields.at("qc").get_view<const Real**,Host>();
+  const auto qi   = fields.at("qi").get_view<const Real**,Host>();
+  const auto rel  = fields.at("eff_radius_qc").get_view<const Real**,Host>();
+  const auto rei  = fields.at("eff_radius_qi").get_view<const Real**,Host>();
+  const auto cld  = fields.at("cldfrac_tot").get_view<const Real**,Host>();
+  const auto nc   = fields.at("nc").get_view<const Real**,Host>();
+  const auto ni   = fields.at("ni").get_view<const Real**,Host>();
+
+  const int ncols = tmid.extent(0);
+  const int nlevs = tmid.extent(1);
+
+  AeroComCldDiagUtil util;
+  const auto& idx = util.index_map;
+  HostOutput out("aerocom_ref",ncols,util.size);
+
+  const auto q_threshold           = q_thresh_set();
+  const auto cldfrac_tot_threshold = cldfrac_tot_thresh_set();
+
+  for (int icol=0; icol<ncols; ++icol) {
+    auto o = [&](const std::string& q) -> Real& { return out(icol,idx.at(q)); };
+    auto clr = 1.0;
+    auto calcs = [&](const int k) {
+      if ((qc(icol,k) + qi(icol,k)) > q_threshold &&
+          (cld(icol,k) > cldfrac_tot_threshold)) {
+        auto clr_tmp = clr *
+            (1.0 - std::max(cld(icol,k-1), cld(icol,k))) /
+            (1.0 - std::min(cld(icol,k-1), Real(1.0 - cldfrac_tot_threshold)));
+        auto wts = clr - clr_tmp;
+        auto phi = qc(icol,k) / (qc(icol,k) + qi(icol,k));
+        auto dz = PF::calculate_dz(pden(icol,k),pmid(icol,k),tmid(icol,k),qv(icol,k));
+        auto cdnc = nc(icol,k) * pden(icol,k) / dz /
+                    physconst::gravit.value / cld(icol,k);
+        o("T_mid")         += tmid(icol,k) * wts;
+        o("p_mid")         += pmid(icol,k) * wts;
+        o("cldfrac_ice")   += (1.0 - phi) * wts;
+        o("cldfrac_liq")   += phi * wts;
+        o("cdnc")          += cdnc * phi * wts;
+        o("nc")            += nc(icol,k) * phi * wts;
+        o("ni")            += ni(icol,k) * (1.0 - phi) * wts;
+        o("eff_radius_qc") += rel(icol,k) * phi * wts;
+        o("eff_radius_qi") += rei(icol,k) * (1.0 - phi) * wts;
+        clr = clr_tmp;
+      }
+    };
+    if (topbot=="Top") {
+      for (int k=1; k<nlevs; ++k) calcs(k);
+    } else {
+      for (int k=nlevs-1; k>0; --k) calcs(k);
+    }
+    o("cldfrac_tot") = 1.0 - clr;
+  }
+  return out;
+}
+
+// Check that every output of the diag is finite and matches the serial reference.
+// Prints the first few mismatches, so that a failure says what kind of wrong it is.
+void check_against_reference (const std::shared_ptr<AbstractDiagnostic>& diag,
+                              const std::map<std::string,Field>& fields,
+                              const std::string& topbot,
+                              const std::string& label)
+{
+  const auto ref = aerocom_reference(topbot,fields);
+
+  auto diag_f = diag->get();
+  diag_f.sync_to_host();
+  const auto diag_v = diag_f.get_view<const Real**,Host>();
+
+  // The reference runs on host and the diag maybe on device, where the compiler
+  // may contract to fma: compare with a tolerance
+  const Real tol = std::sqrt(std::numeric_limits<Real>::epsilon());
+
+  AeroComCldDiagUtil util;
+  int nbad = 0, nonfinite = 0;
+  for (int icol=0; icol<static_cast<int>(diag_v.extent(0)); ++icol) {
+    for (const auto& it : util.index_map) {
+      const Real v = diag_v(icol,it.second);
+      const Real r = ref(icol,it.second);
+      const bool ok = std::isfinite(v) and v==Approx(r).epsilon(tol);
+      if (not ok) {
+        if (nbad<5) {
+          std::cout << " AeroComCld" << topbot << " mismatch (" << label << ")"
+                    << " - col: " << icol << " - output: " << it.first
+                    << " - diag: " << v << " - reference: " << r
+                    << " - ratio: " << v/r << "\n";
+        }
+        ++nbad;
+        nonfinite += not std::isfinite(v);
+      }
+    }
+  }
+  INFO ("AeroComCld" + topbot + ", " + label + ": " + std::to_string(nbad) + " wrong values, " +
+        std::to_string(nonfinite) + " of them not finite");
+  REQUIRE (nbad==0);
+}
+
+// Set inputs that look like an atmosphere: pressure growing downward, and clear,
+// liquid-only, ice-only and fully cloudy layers mixed in every column.
+void set_realistic_inputs (const std::map<std::string,Field>& fields, int& seed)
+{
+  auto set = [&](const std::string& n, const Real lb, const Real ub) {
+    randomize_uniform(fields.at(n),seed++,lb,ub);
+    fields.at(n).sync_to_host();
+  };
+  const auto pden = fields.at("pseudo_density").get_view<const Real**,Host>();
+  const int nlevs = pden.extent(1);
+  set("T_mid",200,300);
+  set("pseudo_density",0.5e5/nlevs,1.5e5/nlevs);
+  set("qv",0,0.02);
+  set("qc",-5e-4,1e-3);
+  set("qi",-5e-4,1e-3);
+  set("eff_radius_qc",5,20);
+  set("eff_radius_qi",10,50);
+  set("cldfrac_tot",-0.3,1.2);
+  set("nc",1e7,1e9);
+  set("ni",1e3,1e6);
+
+  auto pmid = fields.at("p_mid").get_view<Real**,Host>();
+  auto qc   = fields.at("qc").get_view<Real**,Host>();
+  auto qi   = fields.at("qi").get_view<Real**,Host>();
+  auto cld  = fields.at("cldfrac_tot").get_view<Real**,Host>();
+  for (int icol=0; icol<static_cast<int>(pmid.extent(0)); ++icol) {
+    Real p_int = 100;
+    for (int k=0; k<nlevs; ++k) {
+      pmid(icol,k) = p_int + pden(icol,k)/2;
+      p_int += pden(icol,k);
+      qc(icol,k)  = std::max(qc(icol,k),Real(0));
+      qi(icol,k)  = std::max(qi(icol,k),Real(0));
+      cld(icol,k) = std::min(std::max(cld(icol,k),Real(0)),Real(1));
+    }
+  }
+  for (const std::string n : {"p_mid","qc","qi","cldfrac_tot"}) {
+    fields.at(n).sync_to_dev();
+  }
+}
+
+std::map<std::string,Field>
+create_inputs (const std::shared_ptr<const AbstractGrid>& grid,
+               const util::TimeStamp& t0)
+{
+  using namespace ShortFieldTagsNames;
+  using namespace ekat::units;
+
+  const auto micron = m / 1000000;
+  const auto layout = grid->get_3d_scalar_layout(LEV);
+  const std::vector<std::pair<std::string,ekat::units::Units>> inputs = {
+    {"T_mid", K}, {"pseudo_density", Pa}, {"p_mid", Pa}, {"qv", kg/kg},
+    {"qc", kg/kg}, {"qi", kg/kg}, {"eff_radius_qc", micron},
+    {"eff_radius_qi", micron}, {"cldfrac_tot", none}, {"nc", 1/kg}, {"ni", 1/kg}
+  };
+  std::map<std::string,Field> fields;
+  for (const auto& [n,u] : inputs) {
+    Field f(FieldIdentifier(n,layout,u,grid->name()));
+    f.allocate_view();
+    f.get_header().get_tracking().update_time_stamp(t0);
+    fields.emplace(n,f);
+  }
+  return fields;
+}
+
+std::shared_ptr<AbstractDiagnostic>
+create_diag (const std::string& topbot,
+             const std::map<std::string,Field>& fields,
+             const std::shared_ptr<const AbstractGrid>& grid)
+{
+  ekat::Comm comm(MPI_COMM_WORLD);
+  ekat::ParameterList params;
+  params.set<std::string>("aero_com_cld_kind",topbot);
+  auto diag = DiagnosticFactory::instance().create("AeroComCld",comm,params,grid);
+  for (const auto& it : fields) {
+    diag->set_input_field(it.second);
+  }
+  diag->initialize();
+  return diag;
+}
+
+void hand_cases (const int nlevs) {
   using namespace ShortFieldTagsNames;
   using namespace ekat::units;
 
@@ -21,7 +222,6 @@ TEST_CASE("aerocom_cld") {
   const auto micron = m / 1000000;
 
   // Create a grids manager - single column for these tests
-  const int nlevs = 9;
   const int ncols = 1;
 
   // See how many diags we are calculating
@@ -81,6 +281,13 @@ TEST_CASE("aerocom_cld") {
   Field ni(ni_fid);
   ni.allocate_view();
   ni.get_header().get_tracking().update_time_stamp(t0);
+
+  const std::map<std::string,Field> fields = {
+    {"T_mid",tm}, {"pseudo_density",pd}, {"p_mid",pm}, {"qv",qv}, {"qc",qc},
+    {"qi",qi}, {"eff_radius_qc",ec}, {"eff_radius_qi",ei}, {"cldfrac_tot",cd},
+    {"nc",nc}, {"ni",ni}
+  };
+  const std::string nl = "nlevs=" + std::to_string(nlevs);
 
   // Random number generator seed
   int seed = get_random_test_seed();
@@ -169,7 +376,10 @@ TEST_CASE("aerocom_cld") {
       REQUIRE(diag_v(icol, 5) > Real(0.0));
       REQUIRE(diag_v(icol, 6) > Real(0.0));
       REQUIRE(diag_v(icol, 7) == Real(1.0));
+      REQUIRE(diag_v(icol, 8) == Real(2.5));
+      REQUIRE(diag_v(icol, 9) == Real(0.5));
     }
+    check_against_reference(diag,fields,"Top","case 2, " + nl);
 
     // Case 3: test the max overlap (if contiguous cloudy layers, then max)
     auto cd_v  = cd.get_view<Real **, Host>();
@@ -187,6 +397,7 @@ TEST_CASE("aerocom_cld") {
     diag_f.sync_to_host();
     diag_v = diag_f.get_view<Real **, Host>();
     REQUIRE(diag_v(0, 7) == Real(0.7));
+    check_against_reference(diag,fields,"Top","case 3, " + nl);
 
     // Case 3xtra: test max overlap again
     // This case should produce >0.7 due to slight enhancement in the presence
@@ -203,6 +414,7 @@ TEST_CASE("aerocom_cld") {
     diag_f.sync_to_host();
     diag_v = diag_f.get_view<Real **, Host>();
     REQUIRE(diag_v(0, 7) > Real(0.7));
+    check_against_reference(diag,fields,"Top","case 3xtra, " + nl);
 
     // Case 4: test random overlap
     // If non-contiguous cloudy layers, then random
@@ -217,6 +429,7 @@ TEST_CASE("aerocom_cld") {
     diag_f.sync_to_host();
     diag_v = diag_f.get_view<Real **, Host>();
     REQUIRE(diag_v(0, 7) > Real(0.7));  // must be larger than the max!
+    check_against_reference(diag,fields,"Top","case 4, " + nl);
 
     // Case 5a: test independence of ice and liq fractions
     cd_v(0, 3) = 1.0;
@@ -235,6 +448,8 @@ TEST_CASE("aerocom_cld") {
     REQUIRE(diag_v(0, 7) == Real(1.0));
     REQUIRE(diag_v(0, 3) == Real(1.0));
     REQUIRE(diag_v(0, 2) == Real(0.0));  // zero ice!
+    REQUIRE(diag_v(0, 9) == Real(0.0));  // zero ice!
+    check_against_reference(diag,fields,"Top","case 5a, " + nl);
 
     // Case 5b: test independence of ice and liq fractions
     qc.deep_copy(0.0);  // zero liq!
@@ -249,6 +464,9 @@ TEST_CASE("aerocom_cld") {
     REQUIRE(diag_v(0, 7) == Real(1.0));
     REQUIRE(diag_v(0, 3) == Real(0.0));  // zero liq!
     REQUIRE(diag_v(0, 2) == Real(1.0));
+    REQUIRE(diag_v(0, 4) == Real(0.0));  // zero liq!
+    REQUIRE(diag_v(0, 8) == Real(0.0));  // zero liq!
+    check_against_reference(diag,fields,"Top","case 5b, " + nl);
 
     // Case 6: test independence of ice and liquid fractions
     // There is NOT complete independence...
@@ -289,6 +507,103 @@ TEST_CASE("aerocom_cld") {
     REQUIRE(diag_v(0, 7) > Real(0.7));   // unaffected (see test case 4)
     REQUIRE(diag_v(0, 3) < Real(0.5));   // not max!
     REQUIRE(diag_v(0, 2) == Real(0.7));  // max!
+    check_against_reference(diag,fields,"Top","case 6, " + nl);
+
+    // Case 7: a single cloudy layer is both the cloud top and the cloud bottom
+    params.set<std::string>("aero_com_cld_kind", "Bot");
+    auto diag_bot = diag_factory.create("AeroComCld", comm, params, grid);
+    for (const auto& it : fields) {
+      diag_bot->set_input_field(it.second);
+    }
+    diag_bot->initialize();
+    Kokkos::deep_copy(cd_v,0);
+    cd_v(0, nlevs/2) = 0.5;
+    cd.sync_to_dev();
+    qc.deep_copy(1.0);
+    qi.deep_copy(3.0);
+    // Change one input timestamp, to prevent early return and trigger diag recalculation
+    t0 += 1;
+    cd.get_header().get_tracking().update_time_stamp(t0);
+    diag->compute(t0);
+    diag_bot->compute(t0);
+    diag_f = diag->get();
+    diag_f.sync_to_host();
+    diag_v = diag_f.get_view<Real **, Host>();
+    auto bot_f = diag_bot->get();
+    bot_f.sync_to_host();
+    auto bot_v = bot_f.get_view<Real **, Host>();
+    REQUIRE(diag_v(0, 0) == Real(150.0));
+    REQUIRE(diag_v(0, 3) == Real(0.125));
+    REQUIRE(diag_v(0, 7) == Real(0.5));
+    for(int idiag = 0; idiag < ndiags; ++idiag) {
+      REQUIRE(bot_v(0, idiag) == diag_v(0, idiag));
+    }
+    check_against_reference(diag,fields,"Top","case 7, " + nl);
+    check_against_reference(diag_bot,fields,"Bot","case 7, " + nl);
+  }
+}
+
+} // anonymous namespace
+
+TEST_CASE("aerocom_cld") {
+  // One level count below a GPU warp, and two above it, so that on GPU the team
+  // working on a column spans several warps
+  for (const int nlevs : {9, 72, 128}) {
+    hand_cases(nlevs);
+  }
+}
+
+TEST_CASE("aerocom_cld_realistic") {
+  ekat::Comm comm(MPI_COMM_WORLD);
+  util::TimeStamp t0({2024, 1, 1}, {0, 0, 0});
+
+  register_diagnostics();
+
+  int seed = get_random_test_seed();
+
+  // Enough columns to fill a GPU: with only a few, the threads working on one
+  // column run in near lockstep, and a race between them can go unseen
+  const int ncols = 4096;
+  for (const int nlevs : {9, 72, 128}) {
+    const std::string nl = "nlevs=" + std::to_string(nlevs);
+    auto grid = create_point_grid("physics", ncols*comm.size(), nlevs, comm);
+    auto fields = create_inputs(grid,t0);
+    for (const std::string topbot : {"Top","Bot"}) {
+      // A new diag, so that this is its first compute
+      set_realistic_inputs(fields,seed);
+      auto diag = create_diag(topbot,fields,grid);
+      auto t = t0 + 1;
+      diag->compute(t);
+      check_against_reference(diag,fields,topbot,"first compute, " + nl);
+
+      // Same inputs, new time stamp: not a single bit may change
+      auto first = diag->get().clone(CloneFlags::CopyData);
+      first.sync_to_host();
+      t += 1;
+      diag->compute(t);
+      auto second = diag->get();
+      second.sync_to_host();
+      const auto v1 = first.get_view<const Real**,Host>();
+      const auto v2 = second.get_view<const Real**,Host>();
+      int ndiff = 0;
+      for (int icol=0; icol<static_cast<int>(v1.extent(0)); ++icol) {
+        for (int i=0; i<static_cast<int>(v1.extent(1)); ++i) {
+          ndiff += v1(icol,i)!=v2(icol,i);
+        }
+      }
+      INFO ("AeroComCld" + topbot + ", " + nl + ": " + std::to_string(ndiff) +
+            " values changed between two computes on the same inputs");
+      REQUIRE (ndiff==0);
+
+      // New inputs, same diag
+      set_realistic_inputs(fields,seed);
+      for (auto& it : fields) {
+        it.second.get_header().get_tracking().update_time_stamp(t);
+      }
+      t += 1;
+      diag->compute(t);
+      check_against_reference(diag,fields,topbot,"new inputs, " + nl);
+    }
   }
 }
 
