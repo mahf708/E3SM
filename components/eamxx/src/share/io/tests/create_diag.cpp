@@ -74,6 +74,24 @@ TEST_CASE("create_diag")
     }
   }
 
+  SECTION ("aerocom_cld") {
+    // Each name is one of the outputs of AeroComCld, of the kind in the name
+    const std::vector<std::string> quantities = {
+      "T_mid", "p_mid", "cldfrac_ice", "cldfrac_liq", "cdnc",
+      "eff_radius_qc", "eff_radius_qi", "cldfrac_tot", "nc", "ni"
+    };
+    for (const auto& q : quantities) {
+      const auto n = "AeroComCldTop_" + q;
+      auto d = create_diagnostic(n,grid);
+      REQUIRE (std::dynamic_pointer_cast<AeroComCld>(d)!=nullptr);
+      REQUIRE (d->get_params().get<std::string>("aero_com_cld_kind")=="Top");
+      REQUIRE (d->get_outputs().size()==quantities.size());
+      REQUIRE (d->get(n).name()==n);
+    }
+    // Cloud bottom stays disabled until its overlap uses the layer below
+    REQUIRE_THROWS (create_diagnostic("AeroComCldBot_cdnc",grid));
+  }
+
   SECTION ("vapor_flux") {
     auto d1 = create_diagnostic("MeridionalVapFlux",grid);
     REQUIRE (std::dynamic_pointer_cast<VaporFlux>(d1)!=nullptr);

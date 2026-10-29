@@ -547,6 +547,10 @@ I/O interface of EAMxx. There are two types of diagnostic outputs:
         - `LiqNumberPath`
         - `IceNumberPath`
         - `RainNumberPath`
+        - `AeroComCldTop_<q>`, with `<q>` one of `T_mid`,
+          `p_mid`, `cldfrac_ice`, `cldfrac_liq`, `cldfrac_tot`, `cdnc`,
+          `eff_radius_qc`, `eff_radius_qi`, `nc`, `ni` (see
+          [the AeroCom algorithm](../technical/aerocom_cldtop.md))
 
 - **Lower-dimensional slices of a field**
       - These are hyperslices of an existing field or of another diagnostic output.

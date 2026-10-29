@@ -78,8 +78,9 @@ not change).
 
 Some diagnostics compute several fields at once, e.g. because they share inputs
 and loops. `NumberPath` computes the liquid, ice and rain number paths in one
-kernel. Such a diagnostic declares each output with `add_output`, in the
-constructor:
+kernel, and `AeroComCld` computes ten cloud-top (or cloud-bottom) quantities in
+one loop over the levels. Such a diagnostic declares each output with
+`add_output`, in the constructor:
 
 ```cpp
 NumberPath::
@@ -125,8 +126,10 @@ several outputs. For a diagnostic with one output, it may be empty until
 `initialize` is called.
 
 To expose the outputs to users, add each name to the `named_variants` table in
-`create_diagnostic`, mapped to the class (with no parameter). `create_diagnostic`
-returns the class for any of the names, and the stream picks the output by name.
+`create_diagnostic`, mapped to the class, with no parameter, or with the one that
+picks a variant (e.g., `AeroComCldTop_cdnc` maps to `AeroComCld` with
+`aero_com_cld_kind=Top`). `create_diagnostic` returns the class for any of the
+names, and the stream picks the output by name.
 
 ## How output streams use diagnostics
 

@@ -20,7 +20,8 @@ Derived diagnostics are requested as [expressions](expressions.md), e.g.
 ## Diagnostics with several outputs
 
 Some diagnostics compute several fields at once. E.g., `LiqNumberPath`,
-`IceNumberPath` and `RainNumberPath` are computed together. Each field is
+`IceNumberPath` and `RainNumberPath` are computed together, and so are the
+ten `AeroComCldTop_*` fields. Each field is
 requested by its own name, and requesting any of them, in one or more output
 streams, computes them all together, at most once per step (an instant stream
 evaluates its diagnostics on output steps only). Only the requested ones are

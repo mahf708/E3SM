@@ -1,6 +1,7 @@
 #include "share/io/eamxx_io_utils.hpp"
 
 #include "share/io/eamxx_dexpr_diags.hpp"
+#include "share/diagnostics/aerocom_cld_util.hpp"
 
 #include "share/scorpio_interface/eamxx_scorpio_interface.hpp"
 #include "share/util/eamxx_utils.hpp"
@@ -134,7 +135,9 @@ create_diagnostic (const std::string& diag_field_name,
     named_variants[k + "NumberPath"] = {"NumberPath","",""};
   }
   for (std::string k : {"Top","Bot"}) {
-    named_variants["AeroComCld" + k] = {"AeroComCld","aero_com_cld_kind",k};
+    for (const auto& q : aerocom_cld_quantities()) {
+      named_variants[aerocom_cld_output_name(k,q.name)] = {"AeroComCld","aero_com_cld_kind",k};
+    }
   }
   for (std::string k : {"Meridional","Zonal"}) {
     named_variants[k + "VapFlux"] = {"VaporFlux","wind_component",k};
@@ -147,12 +150,10 @@ create_diagnostic (const std::string& diag_field_name,
 
   if (auto it=named_variants.find(diag_field_name); it!=named_variants.end()) {
     const auto& v = it->second;
-    EKAT_REQUIRE_MSG (v.diag_name!="AeroComCld",
-        "Error! AeroComCld diags are disabled for now. Contact developers.\n"
-        "      Some recent development made the code produce bad values,\n"
-        "      even runtime aborts due to NaNs.\n"
-        "      An alternative is to request variables like cdnc_at_cldtop,\n"
-        "      which remain unaffected and scientifically valid.\n");
+    EKAT_REQUIRE_MSG (v.diag_name!="AeroComCld" or v.param_value!="Bot",
+        "Error! The AeroComCldBot_* diags are disabled for now: at cloud bottom,\n"
+        "       the overlap is computed with the layer above rather than the one below.\n"
+        " - requested: " + diag_field_name + "\n");
     diag_name = v.diag_name;
     if (not v.param_name.empty()) {
       params.set<std::string>(v.param_name,v.param_value);

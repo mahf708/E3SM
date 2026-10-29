@@ -24,4 +24,41 @@ $$c\Phi_{i,k} = \frac{cQ_{i,k}}{iQ_{i,k} + cQ_{i,k}}$$
 
 The thermodynamic phase is used only for cloud properties (e.g., cloud-top cloud droplet number concentration) or cloud content (e.g., cloud liquid content). Further, $X_{i,k}$ is the three-dimensional cloud property of interest which is needed if we are converting a property from three-dimensional ($X$) to its two-dimensional counterpart ($x$). "Other" properties here include temperature and pressure which are not dependent on the thermodynamic phase.
 
+## Output
+
+The `AeroComCld` diagnostic computes the quantities below at cloud top, and, with
+the loop over layers reversed, at cloud bottom. Each quantity is a field of its
+own, with one value per column, requested by name as `AeroComCldTop_<quantity>`
+or `AeroComCldBot_<quantity>` (e.g., `AeroComCldTop_cdnc`). Requesting any of
+the ten fields of a kind computes all ten together, at most once per step.
+
+The `AeroComCldBot_*` fields cannot be requested yet: at cloud bottom, the
+overlap of each layer is computed with the layer above it, which the reversed
+loop has not visited, rather than with the layer below.
+
+| Quantity | Units | Weighted by |
+| --- | --- | --- |
+| `T_mid` | K | `cldfrac_tot` |
+| `p_mid` | Pa | `cldfrac_tot` |
+| `cldfrac_ice` | 1 | |
+| `cldfrac_liq` | 1 | |
+| `cdnc` | 1/m3 | `cldfrac_liq` |
+| `eff_radius_qc` | micron | `cldfrac_liq` |
+| `eff_radius_qi` | micron | `cldfrac_ice` |
+| `cldfrac_tot` | 1 | |
+| `nc` | 1/kg | `cldfrac_liq` |
+| `ni` | 1/kg | `cldfrac_ice` |
+
+The cloud fractions are $c_{i}$ above, split by phase: `cldfrac_liq` and
+`cldfrac_ice` add up to `cldfrac_tot` (up to rounding). The other fields are
+sums over layers, following the equations above, and not in-cloud values: e.g.,
+`AeroComCldTop_T_mid` is the cloud-top temperature times
+`AeroComCldTop_cldfrac_tot`. To get the in-cloud value, divide by the field in
+the last column of the table, of the same kind, e.g.
+`AeroComCldTop_cdnc / AeroComCldTop_cldfrac_liq`. The `long_name` of each field
+in the output file says which one. In clear columns, every field is 0, with no
+fill value, so divide only where the cloud fraction is positive.
+
+## References
+
 Most studies in this topic refer a technical report by Tiedtke et al. (1979)[@tiedtke_ecmwf_1979]. Another more recent general reference that may be of interest is that of Räisänen et al. (2004)[@raisanen2004stochastic].
