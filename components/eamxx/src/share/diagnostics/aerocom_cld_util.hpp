@@ -1,52 +1,48 @@
 #ifndef EAMXX_AEROCOMCLD_DIAG_UTIL
 #define EAMXX_AEROCOMCLD_DIAG_UTIL
 
-#include <map>
+#include <ekat_units.hpp>
+
+#include <string>
+#include <vector>
 
 namespace scream {
 
-class AeroComCldDiagUtil {
- public:
-  std::map<std::string, int> index_map;
-  std::map<std::string, std::string> units_map;
-  unsigned int size;
-
-  AeroComCldDiagUtil() {
-    // Start (post) incrementing size from 0
-    size = 0;
-
-    // T_mid
-    index_map["T_mid"] = size++;
-    units_map["T_mid"] = "K";
-    // p_mid
-    index_map["p_mid"] = size++;
-    units_map["p_mid"] = "Pa";
-    // cldfrac_ice
-    index_map["cldfrac_ice"] = size++;
-    units_map["cldfrac_ice"] = "nondim";
-    // cldfrac_liq
-    index_map["cldfrac_liq"] = size++;
-    units_map["cldfrac_liq"] = "nondim";
-    // cdnc
-    index_map["cdnc"] = size++;
-    units_map["cdnc"] = "#/m3";
-    // eff_radius_qc
-    index_map["eff_radius_qc"] = size++;
-    units_map["eff_radius_qc"] = "micron";
-    // eff_radius_qi
-    index_map["eff_radius_qi"] = size++;
-    units_map["eff_radius_qi"] = "micron";
-    // cldfrac_tot
-    index_map["cldfrac_tot"] = size++;
-    units_map["cldfrac_tot"] = "nondim";
-    // nc
-    index_map["nc"] = size++;
-    units_map["nc"] = "1/kg";
-    // ni
-    index_map["ni"] = size++;
-    units_map["ni"] = "1/kg";
-  }
+// A quantity computed by the AeroComCld diag. Each quantity is one output of
+// the diag, named AeroComCld<Top|Bot>_<name> (see aerocom_cld_output_name).
+// Except for the cloud fractions, outputs are sums over layers weighted by
+// cloud fraction, not in-cloud values: dividing an output by the output of
+// its 'weight' quantity gives the in-cloud value.
+struct AeroComCldQuantity {
+  std::string        name;
+  ekat::units::Units units;
+  std::string        description;
+  std::string        weight; // Empty for the cloud fractions
 };
+
+// The quantities computed by AeroComCld, in the order of its outputs
+inline std::vector<AeroComCldQuantity> aerocom_cld_quantities () {
+  using namespace ekat::units;
+  using namespace ekat::prefixes;
+  return {
+    {"T_mid",         K,         "temperature",                        "cldfrac_tot"},
+    {"p_mid",         Pa,        "pressure",                           "cldfrac_tot"},
+    {"cldfrac_ice",   none,      "ice cloud fraction",                 ""           },
+    {"cldfrac_liq",   none,      "liquid cloud fraction",              ""           },
+    {"cdnc",          1/(m*m*m), "cloud droplet number concentration", "cldfrac_liq"},
+    {"eff_radius_qc", micro*m,   "cloud droplet effective radius",     "cldfrac_liq"},
+    {"eff_radius_qi", micro*m,   "ice effective radius",               "cldfrac_ice"},
+    {"cldfrac_tot",   none,      "cloud fraction",                     ""           },
+    {"nc",            1/kg,      "cloud droplet number mixing ratio",  "cldfrac_liq"},
+    {"ni",            1/kg,      "ice number mixing ratio",            "cldfrac_ice"},
+  };
+}
+
+// The name of the output of AeroComCld of kind topbot (Top or Bot) for quantity q
+inline std::string aerocom_cld_output_name (const std::string& topbot,
+                                            const std::string& q) {
+  return "AeroComCld" + topbot + "_" + q;
+}
 
 constexpr double q_thresh_set() {
   // The total q is checked at the outset of the aerocom_cld routine

@@ -6,7 +6,9 @@
 namespace scream {
 
 /*
- * This diagnostic will compute the AeroCom diagnostics.
+ * This diagnostic will compute the AeroCom diagnostics, at cloud top or at
+ * cloud bottom. It has one output per quantity in aerocom_cld_quantities(),
+ * named AeroComCld<Top|Bot>_<quantity>.
  */
 
 class AeroComCld : public AbstractDiagnostic {
@@ -25,15 +27,11 @@ class AeroComCld : public AbstractDiagnostic {
 #endif
   void compute_impl() override;
 
-  // How many diags we have
-  int m_ndiag;
-
   // Bot or Top
   std::string m_topbot;
 
-  // Attribute maps for self-documentation
-  std::map<std::string, int> m_index_map;
-  std::map<std::string, std::string> m_units_map;
+  // The outputs, by quantity name
+  std::map<std::string, Field> m_out;
 };
 
 }  // namespace scream

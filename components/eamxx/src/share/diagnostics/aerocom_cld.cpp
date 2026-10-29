@@ -23,28 +23,6 @@ AeroComCld(const ekat::Comm &comm,
                    "Error! AeroComCld requires 'aero_com_cld_kind' "
                    "to be 'Bot' or 'Top' in its input parameters.\n");
 
-  using namespace ekat::units;
-  using namespace ShortFieldTagsNames;
-
-  // Set the index map and units map
-  AeroComCldDiagUtil aercom_util;
-  m_index_map = aercom_util.index_map;
-  m_units_map = aercom_util.units_map;
-  m_ndiag     = aercom_util.size;
-
-  // Ensure m_index_map and m_units_map match
-  EKAT_REQUIRE_MSG(m_index_map.size() == m_units_map.size(),
-                   "Error! Some inconsistency in AeroComCld: index and units "
-                   "maps do not match!\n");
-  // Ensure m_index_map and m_ndiag match
-  EKAT_REQUIRE_MSG(static_cast<int>(m_index_map.size()) == m_ndiag,
-                   "Error! Some inconsistency in AeroComCld: index and units "
-                   "maps do not match!\n");
-
-  // Define layouts we need (both inputs and outputs)
-  auto scalar3d = m_grid->get_3d_scalar_layout(LEV);
-  auto vector2d = m_grid->get_2d_vector_layout(m_ndiag);
-
   // The fields required for this diagnostic to be computed
   m_field_in_names = {
    "T_mid"          ,
@@ -60,18 +38,28 @@ AeroComCld(const ekat::Comm &comm,
    "ni"             ,
   };
 
-  // Construct and allocate the output field
-  FieldIdentifier fid(name() + m_topbot, vector2d, none, m_grid->name());
-  m_diagnostic_output = Field(fid);
-  m_diagnostic_output.allocate_view();
-
-  // Self-document the outputs to parse in post-processing
+  // Construct and allocate one output per quantity. There is no mask: clear
+  // columns get 0 in every output, and are those where cldfrac_tot is 0.
   using stratt_t = std::map<std::string, std::string>;
-  auto &metadata =
-      m_diagnostic_output.get_header().get_extra_data<stratt_t>("io: string attributes");
-  for(const auto &it : m_index_map) {
-    metadata[it.first] =
-        std::to_string(it.second) + " (" + m_units_map[it.first] + ")";
+  const std::string where = m_topbot=="Top" ? "cloud top" : "cloud bottom";
+  for (const auto& q : aerocom_cld_quantities()) {
+    FieldIdentifier fid(aerocom_cld_output_name(m_topbot, q.name),
+                        m_grid->get_2d_scalar_layout(), q.units, m_grid->name());
+    Field f(fid);
+    f.allocate_view();
+
+    // Self-document what the output holds, since most are weighted sums
+    auto& io_atts = f.get_header().get_extra_data<stratt_t>("io: string attributes");
+    auto& long_name = io_atts["long_name"];
+    long_name = q.description + " at " + where;
+    if (not q.weight.empty()) {
+      long_name += ", weighted by cloud fraction (divide by " +
+                   aerocom_cld_output_name(m_topbot, q.weight) +
+                   " for the in-cloud value)";
+    }
+
+    add_output(f);
+    m_out[q.name] = f;
   }
 }
 
@@ -112,26 +100,24 @@ void AeroComCld::compute_impl()
   const int ncols = m_grid->get_num_local_dofs();
   const int nlevs = m_grid->get_num_vertical_levels();
 
-  const auto out = m_diagnostic_output.get_view<Real **>();
-
   bool is_top     = (m_topbot == "Top");
 
-  // subview the out field for each variable
-  auto o_tmid          = ekat::subview_1(out, m_index_map["T_mid"]);
-  auto o_pmid          = ekat::subview_1(out, m_index_map["p_mid"]);
-  auto o_cldfrac_ice   = ekat::subview_1(out, m_index_map["cldfrac_ice"]);
-  auto o_cldfrac_liq   = ekat::subview_1(out, m_index_map["cldfrac_liq"]);
-  auto o_cdnc          = ekat::subview_1(out, m_index_map["cdnc"]);
-  auto o_eff_radius_qc = ekat::subview_1(out, m_index_map["eff_radius_qc"]);
-  auto o_eff_radius_qi = ekat::subview_1(out, m_index_map["eff_radius_qi"]);
-  auto o_nc            = ekat::subview_1(out, m_index_map["nc"]);
-  auto o_ni            = ekat::subview_1(out, m_index_map["ni"]);
-  auto o_cldfrac_tot   = ekat::subview_1(out, m_index_map["cldfrac_tot"]);
+  // The output for each quantity
+  const auto o_tmid          = m_out.at("T_mid").get_view<Real *>();
+  const auto o_pmid          = m_out.at("p_mid").get_view<Real *>();
+  const auto o_cldfrac_ice   = m_out.at("cldfrac_ice").get_view<Real *>();
+  const auto o_cldfrac_liq   = m_out.at("cldfrac_liq").get_view<Real *>();
+  const auto o_cdnc          = m_out.at("cdnc").get_view<Real *>();
+  const auto o_eff_radius_qc = m_out.at("eff_radius_qc").get_view<Real *>();
+  const auto o_eff_radius_qi = m_out.at("eff_radius_qi").get_view<Real *>();
+  const auto o_nc            = m_out.at("nc").get_view<Real *>();
+  const auto o_ni            = m_out.at("ni").get_view<Real *>();
+  const auto o_cldfrac_tot   = m_out.at("cldfrac_tot").get_view<Real *>();
 
   // One thread per column, as in RRTMGP's compute_aerocom_cloudtop: the loop over
   // levels is serial, and its sums must be done once per column, not once per thread
   Kokkos::parallel_for(
-      "Compute " + m_diagnostic_output.name(), RangePolicy(0, ncols),
+      "Compute " + name() + m_topbot, RangePolicy(0, ncols),
       KOKKOS_LAMBDA(const int icol) {
         // Subview the inputs at icol
         auto tmid_icol = ekat::subview(tmid, icol);

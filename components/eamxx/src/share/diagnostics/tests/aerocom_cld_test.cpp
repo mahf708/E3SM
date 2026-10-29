@@ -20,7 +20,8 @@ using HostOutput = Kokkos::View<Real**,Kokkos::HostSpace>;
 
 // A host, serial reference of the AeroComCld algorithm: the arithmetic of the kernel,
 // in the same order, one column at a time. Like the kernel, the overlap at layer k is
-// computed against layer k-1 for both kinds. Outputs are indexed as in AeroComCldDiagUtil.
+// computed against layer k-1 for both kinds. Outputs are indexed in the order of
+// aerocom_cld_quantities().
 HostOutput aerocom_reference (const std::string& topbot,
                               const std::map<std::string,Field>& fields)
 {
@@ -45,9 +46,12 @@ HostOutput aerocom_reference (const std::string& topbot,
   const int ncols = tmid.extent(0);
   const int nlevs = tmid.extent(1);
 
-  AeroComCldDiagUtil util;
-  const auto& idx = util.index_map;
-  HostOutput out("aerocom_ref",ncols,util.size);
+  const auto quantities = aerocom_cld_quantities();
+  std::map<std::string,int> idx;
+  for (int i=0; i<static_cast<int>(quantities.size()); ++i) {
+    idx[quantities[i].name] = i;
+  }
+  HostOutput out("aerocom_ref",ncols,quantities.size());
 
   const auto q_threshold           = q_thresh_set();
   const auto cldfrac_tot_threshold = cldfrac_tot_thresh_set();
@@ -88,6 +92,22 @@ HostOutput aerocom_reference (const std::string& topbot,
   return out;
 }
 
+// The output of an AeroComCld diag for quantity q, synced to host
+Field get_output (const std::shared_ptr<AbstractDiagnostic>& diag, const std::string& q)
+{
+  const auto& kind = diag->get_params().get<std::string>("aero_com_cld_kind");
+  auto f = diag->get(aerocom_cld_output_name(kind,q));
+  f.sync_to_host();
+  return f;
+}
+
+// The value of the output of an AeroComCld diag for quantity q at column icol
+Real value (const std::shared_ptr<AbstractDiagnostic>& diag, const std::string& q,
+            const int icol = 0)
+{
+  return get_output(diag,q).get_view<const Real*,Host>()(icol);
+}
+
 // Check that every output of the diag is finite and matches the serial reference.
 // Prints the first few mismatches, so that a failure says what kind of wrong it is.
 void check_against_reference (const std::shared_ptr<AbstractDiagnostic>& diag,
@@ -97,25 +117,23 @@ void check_against_reference (const std::shared_ptr<AbstractDiagnostic>& diag,
 {
   const auto ref = aerocom_reference(topbot,fields);
 
-  auto diag_f = diag->get();
-  diag_f.sync_to_host();
-  const auto diag_v = diag_f.get_view<const Real**,Host>();
-
   // The reference runs on host and the diag maybe on device, where the compiler
   // may contract to fma: compare with a tolerance
   const Real tol = std::sqrt(std::numeric_limits<Real>::epsilon());
 
-  AeroComCldDiagUtil util;
+  const auto quantities = aerocom_cld_quantities();
   int nbad = 0, nonfinite = 0;
-  for (int icol=0; icol<static_cast<int>(diag_v.extent(0)); ++icol) {
-    for (const auto& it : util.index_map) {
-      const Real v = diag_v(icol,it.second);
-      const Real r = ref(icol,it.second);
+  for (int iq=0; iq<static_cast<int>(quantities.size()); ++iq) {
+    const auto& q = quantities[iq].name;
+    const auto diag_v = get_output(diag,q).get_view<const Real*,Host>();
+    for (int icol=0; icol<static_cast<int>(diag_v.extent(0)); ++icol) {
+      const Real v = diag_v(icol);
+      const Real r = ref(icol,iq);
       const bool ok = std::isfinite(v) and v==Approx(r).epsilon(tol);
       if (not ok) {
         if (nbad<5) {
           std::cout << " AeroComCld" << topbot << " mismatch (" << label << ")"
-                    << " - col: " << icol << " - output: " << it.first
+                    << " - col: " << icol << " - output: " << q
                     << " - diag: " << v << " - reference: " << r
                     << " - ratio: " << v/r << "\n";
         }
@@ -223,10 +241,6 @@ void hand_cases (const int nlevs) {
 
   // Create a grids manager - single column for these tests
   const int ncols = 1;
-
-  // See how many diags we are calculating
-  AeroComCldDiagUtil aercom_util;
-  int ndiags = aercom_util.size;
 
   auto grid = create_point_grid("physics", ncols*comm.size(), nlevs, comm);
 
@@ -340,11 +354,8 @@ void hand_cases (const int nlevs) {
     // Case 1: if the cloud fraction is zero, everything is zero
     cd.deep_copy(0.0);
     diag->compute(t0);
-    Field diag_f = diag->get();
-    diag_f.sync_to_host();
-    auto diag_v = diag_f.get_view<Real **, Host>();
-    for(int idiag = 0; idiag < ndiags; ++idiag) {
-      REQUIRE(diag_v(0, idiag) == Real(0.0));
+    for(const auto& q : aerocom_cld_quantities()) {
+      REQUIRE(value(diag, q.name) == Real(0.0));
     }
 
     // Case 2: if the cloud fraction is one, everything takes 1 * its value
@@ -364,20 +375,17 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag->get().sync_to_host();
-    diag_f = diag->get();
-    diag_v = diag_f.get_view<Real **, Host>();
     for(int icol = 0; icol < grid->get_num_local_dofs(); ++icol) {
-      REQUIRE(diag_v(icol, 0) == Real(300.0));
-      REQUIRE(diag_v(icol, 1) == Real(100.0));
-      REQUIRE(diag_v(icol, 2) == Real(0.5));
-      REQUIRE(diag_v(icol, 3) == Real(0.5));
-      REQUIRE(diag_v(icol, 4) > Real(0.0));
-      REQUIRE(diag_v(icol, 5) > Real(0.0));
-      REQUIRE(diag_v(icol, 6) > Real(0.0));
-      REQUIRE(diag_v(icol, 7) == Real(1.0));
-      REQUIRE(diag_v(icol, 8) == Real(2.5));
-      REQUIRE(diag_v(icol, 9) == Real(0.5));
+      REQUIRE(value(diag, "T_mid", icol) == Real(300.0));
+      REQUIRE(value(diag, "p_mid", icol) == Real(100.0));
+      REQUIRE(value(diag, "cldfrac_ice", icol) == Real(0.5));
+      REQUIRE(value(diag, "cldfrac_liq", icol) == Real(0.5));
+      REQUIRE(value(diag, "cdnc", icol) > Real(0.0));
+      REQUIRE(value(diag, "eff_radius_qc", icol) > Real(0.0));
+      REQUIRE(value(diag, "eff_radius_qi", icol) > Real(0.0));
+      REQUIRE(value(diag, "cldfrac_tot", icol) == Real(1.0));
+      REQUIRE(value(diag, "nc", icol) == Real(2.5));
+      REQUIRE(value(diag, "ni", icol) == Real(0.5));
     }
     check_against_reference(diag,fields,"Top","case 2, " + nl);
 
@@ -393,10 +401,7 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 7) == Real(0.7));
+    REQUIRE(value(diag, "cldfrac_tot") == Real(0.7));
     check_against_reference(diag,fields,"Top","case 3, " + nl);
 
     // Case 3xtra: test max overlap again
@@ -410,10 +415,7 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 7) > Real(0.7));
+    REQUIRE(value(diag, "cldfrac_tot") > Real(0.7));
     check_against_reference(diag,fields,"Top","case 3xtra, " + nl);
 
     // Case 4: test random overlap
@@ -425,10 +427,7 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 7) > Real(0.7));  // must be larger than the max!
+    REQUIRE(value(diag, "cldfrac_tot") > Real(0.7));  // must be larger than the max!
     check_against_reference(diag,fields,"Top","case 4, " + nl);
 
     // Case 5a: test independence of ice and liq fractions
@@ -442,13 +441,10 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 7) == Real(1.0));
-    REQUIRE(diag_v(0, 3) == Real(1.0));
-    REQUIRE(diag_v(0, 2) == Real(0.0));  // zero ice!
-    REQUIRE(diag_v(0, 9) == Real(0.0));  // zero ice!
+    REQUIRE(value(diag, "cldfrac_tot") == Real(1.0));
+    REQUIRE(value(diag, "cldfrac_liq") == Real(1.0));
+    REQUIRE(value(diag, "cldfrac_ice") == Real(0.0));  // zero ice!
+    REQUIRE(value(diag, "ni") == Real(0.0));  // zero ice!
     check_against_reference(diag,fields,"Top","case 5a, " + nl);
 
     // Case 5b: test independence of ice and liq fractions
@@ -458,14 +454,11 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 7) == Real(1.0));
-    REQUIRE(diag_v(0, 3) == Real(0.0));  // zero liq!
-    REQUIRE(diag_v(0, 2) == Real(1.0));
-    REQUIRE(diag_v(0, 4) == Real(0.0));  // zero liq!
-    REQUIRE(diag_v(0, 8) == Real(0.0));  // zero liq!
+    REQUIRE(value(diag, "cldfrac_tot") == Real(1.0));
+    REQUIRE(value(diag, "cldfrac_liq") == Real(0.0));  // zero liq!
+    REQUIRE(value(diag, "cldfrac_ice") == Real(1.0));
+    REQUIRE(value(diag, "cdnc") == Real(0.0));  // zero liq!
+    REQUIRE(value(diag, "nc") == Real(0.0));  // zero liq!
     check_against_reference(diag,fields,"Top","case 5b, " + nl);
 
     // Case 6: test independence of ice and liquid fractions
@@ -501,12 +494,9 @@ void hand_cases (const int nlevs) {
     t0 += 1;
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 7) > Real(0.7));   // unaffected (see test case 4)
-    REQUIRE(diag_v(0, 3) < Real(0.5));   // not max!
-    REQUIRE(diag_v(0, 2) == Real(0.7));  // max!
+    REQUIRE(value(diag, "cldfrac_tot") > Real(0.7));   // unaffected (see test case 4)
+    REQUIRE(value(diag, "cldfrac_liq") < Real(0.5));   // not max!
+    REQUIRE(value(diag, "cldfrac_ice") == Real(0.7));  // max!
     check_against_reference(diag,fields,"Top","case 6, " + nl);
 
     // Case 7: a single cloudy layer is both the cloud top and the cloud bottom
@@ -526,17 +516,33 @@ void hand_cases (const int nlevs) {
     cd.get_header().get_tracking().update_time_stamp(t0);
     diag->compute(t0);
     diag_bot->compute(t0);
-    diag_f = diag->get();
-    diag_f.sync_to_host();
-    diag_v = diag_f.get_view<Real **, Host>();
-    auto bot_f = diag_bot->get();
-    bot_f.sync_to_host();
-    auto bot_v = bot_f.get_view<Real **, Host>();
-    REQUIRE(diag_v(0, 0) == Real(150.0));
-    REQUIRE(diag_v(0, 3) == Real(0.125));
-    REQUIRE(diag_v(0, 7) == Real(0.5));
-    for(int idiag = 0; idiag < ndiags; ++idiag) {
-      REQUIRE(bot_v(0, idiag) == diag_v(0, idiag));
+    REQUIRE(value(diag, "T_mid") == Real(150.0));
+    REQUIRE(value(diag, "cldfrac_liq") == Real(0.125));
+    REQUIRE(value(diag, "cldfrac_tot") == Real(0.5));
+    for(const auto& q : aerocom_cld_quantities()) {
+      REQUIRE(value(diag_bot, q.name) == value(diag, q.name));
+    }
+    // An output with a weight is a sum weighted by the cloud fraction of one
+    // phase, or of both: dividing by that cloud fraction gives the in-cloud
+    // value back. Here the liquid is 1/4 of the cloud, so dividing by the wrong
+    // cloud fraction gives a different result.
+    {
+      using PF = PhysicsFunctions<HostDevice>;
+      using physconst = physics::Constants<Real>;
+      const Real dz = PF::calculate_dz(Real(10.0), Real(100.0), Real(300.0), Real(1.0));
+      const std::map<std::string,Real> in_cloud = {
+        {"T_mid", 300.0}, {"p_mid", 100.0}, {"eff_radius_qc", 10.0},
+        {"eff_radius_qi", 10.0}, {"nc", 5.0}, {"ni", 1.0},
+        {"cdnc", 5.0 * 10.0 / dz / physconst::gravit.value / 0.5}
+      };
+      for(const auto& q : aerocom_cld_quantities()) {
+        if(q.weight.empty()) {
+          continue;
+        }
+        INFO("output: " << q.name << ", weight: " << q.weight);
+        REQUIRE(value(diag, q.name) / value(diag, q.weight) ==
+                Approx(in_cloud.at(q.name)));
+      }
     }
     check_against_reference(diag,fields,"Top","case 7, " + nl);
     check_against_reference(diag_bot,fields,"Bot","case 7, " + nl);
@@ -544,6 +550,57 @@ void hand_cases (const int nlevs) {
 }
 
 } // anonymous namespace
+
+TEST_CASE("aerocom_cld_outputs") {
+  using namespace ekat::units;
+  using namespace ekat::prefixes;
+
+  ekat::Comm comm(MPI_COMM_WORLD);
+  register_diagnostics();
+
+  auto grid = create_point_grid("physics", 2*comm.size(), 9, comm);
+
+  // The units of each output, written out here rather than taken from
+  // aerocom_cld_quantities(), so that a change there is caught
+  const std::vector<std::pair<std::string,Units>> expected = {
+    {"T_mid", K}, {"p_mid", Pa}, {"cldfrac_ice", none}, {"cldfrac_liq", none},
+    {"cdnc", 1/(m*m*m)}, {"eff_radius_qc", micro*m}, {"eff_radius_qi", micro*m},
+    {"cldfrac_tot", none}, {"nc", 1/kg}, {"ni", 1/kg}
+  };
+
+  for (const std::string topbot : {"Top","Bot"}) {
+    ekat::ParameterList params;
+    params.set<std::string>("aero_com_cld_kind", topbot);
+    auto diag = DiagnosticFactory::instance().create("AeroComCld", comm, params, grid);
+
+    // All outputs are known right after construction, in order
+    const auto& outs = diag->get_outputs();
+    REQUIRE (outs.size()==expected.size());
+    for (size_t i=0; i<expected.size(); ++i) {
+      const auto& fid = outs[i].get_header().get_identifier();
+      REQUIRE (fid.name()=="AeroComCld" + topbot + "_" + expected[i].first);
+      REQUIRE (fid.get_units()==expected[i].second);
+      REQUIRE (fid.get_layout()==grid->get_2d_scalar_layout());
+    }
+
+    // A diag with several outputs has no single output
+    REQUIRE_THROWS (diag->get());
+
+    // The long_name of a weighted output names the output to divide by, which
+    // must be an output of the same diag
+    using stratt_t = std::map<std::string,std::string>;
+    for (const auto& q : aerocom_cld_quantities()) {
+      if (q.weight.empty()) {
+        continue;
+      }
+      const auto f = diag->get(aerocom_cld_output_name(topbot,q.name));
+      const auto& atts = f.get_header().get_extra_data<stratt_t>("io: string attributes");
+      const auto weight = aerocom_cld_output_name(topbot,q.weight);
+      REQUIRE_NOTHROW (diag->get(weight));
+      REQUIRE (atts.at("long_name").find(weight)!=std::string::npos);
+    }
+  }
+}
 
 TEST_CASE("aerocom_cld") {
   // One level count below a GPU warp, and two above it, so that on GPU the team
@@ -577,18 +634,21 @@ TEST_CASE("aerocom_cld_realistic") {
       check_against_reference(diag,fields,topbot,"first compute, " + nl);
 
       // Same inputs, new time stamp: not a single bit may change
-      auto first = diag->get().clone(CloneFlags::CopyData);
-      first.sync_to_host();
+      std::vector<Field> first;
+      for (const auto& f : diag->get_outputs()) {
+        first.push_back(f.clone(CloneFlags::CopyData));
+        first.back().sync_to_host();
+      }
       t += 1;
       diag->compute(t);
-      auto second = diag->get();
-      second.sync_to_host();
-      const auto v1 = first.get_view<const Real**,Host>();
-      const auto v2 = second.get_view<const Real**,Host>();
       int ndiff = 0;
-      for (int icol=0; icol<static_cast<int>(v1.extent(0)); ++icol) {
-        for (int i=0; i<static_cast<int>(v1.extent(1)); ++i) {
-          ndiff += v1(icol,i)!=v2(icol,i);
+      for (size_t i=0; i<first.size(); ++i) {
+        auto second = diag->get_outputs()[i];
+        second.sync_to_host();
+        const auto v1 = first[i].get_view<const Real*,Host>();
+        const auto v2 = second.get_view<const Real*,Host>();
+        for (int icol=0; icol<static_cast<int>(v1.extent(0)); ++icol) {
+          ndiff += v1(icol)!=v2(icol);
         }
       }
       INFO ("AeroComCld" + topbot + ", " + nl + ": " + std::to_string(ndiff) +
