@@ -462,7 +462,9 @@ TEST_CASE("create_diag")
     // The cloud fraction seen from below is the sum of the weights
     auto d4 = create_diagnostic("cldfrac_tot.aerocom_weights('bot', phase='ice').sum('lev')",grid);
     REQUIRE (std::dynamic_pointer_cast<VertContract>(d4)!=nullptr);
-    REQUIRE (not d4->get_params().isParameter("weight_name"));
+    // unweighted: the diag fills in an empty weight_name
+    REQUIRE (d4->get_params().get<std::string>("weight_name").empty());
+    REQUIRE (d4->get_params().get<std::string>("field_name").find("aerocom_weights")!=std::string::npos);
 
     REQUIRE_THROWS (create_diagnostic("cldfrac_tot.aerocom_weights('middle')",grid));
     REQUIRE_THROWS (create_diagnostic("cldfrac_tot.aerocom_weights('top',phase='water')",grid));
