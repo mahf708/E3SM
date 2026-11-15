@@ -2,8 +2,10 @@
 
 The AeroCom recommendation is to compare cloud properties where a satellite
 sees them: at cloud top. In EAMxx, the [expression](../user/diags/expressions.md)
-`X.aerocom('top')` gives, per column, a field `X` sampled at cloud top, and
-`X.aerocom('bot')` at cloud bottom. There are two parts to it: determining
+`cldfrac_tot.aerocom_weights('top')` gives, per column and layer, the
+probability that the layer is the cloud top, and
+`X.weighted(cldfrac_tot.aerocom_weights('top')).sum('lev')` a field `X` sampled
+at cloud top (`'bot'`: at cloud bottom). There are two parts to it: determining
 probabilistically where the cloud top is, and then weighting `X` by that
 probability.
 
@@ -43,14 +45,17 @@ where $\Phi_{k}$ is $1$, or the share of the condensate in one phase:
 
 $$\Phi^{liq}_{k} = \frac{qc_{k}}{qc_{k} + qi_{k}}, \qquad \Phi^{ice}_{k} = 1 - \Phi^{liq}_{k}.$$
 
-The phase is the `phase` argument, and the cloud-top cloud fraction is $X = 1$,
-written with the placeholder receiver `mask`. That makes a three by two matrix:
+The weights $\Phi_{k} w_{k}$ are `cldfrac_tot.aerocom_weights('top', phase=..)`,
+where the phase is the `phase` argument, and $x$ is the weighted sum of $X$
+against them, as in xarray. With $X = 1$, $x$ is the cloud fraction seen from
+above, which is the sum of the weights. Writing `W('top', ..)` for
+`cldfrac_tot.aerocom_weights('top', ..)`, that makes a three by two matrix:
 
 | `phase` | a field `X` | `X = 1` |
 | ------- | ----------- | ------- |
-| none | `T_mid.aerocom('top')`: temperature at cloud top | `mask.aerocom('top')`: cloud fraction seen from above |
-| `'liq'` | `eff_radius_qc.aerocom('top', phase='liq')`: droplet radius at liquid cloud top | `mask.aerocom('top', phase='liq')`: liquid cloud fraction seen from above |
-| `'ice'` | `eff_radius_qi.aerocom('top', phase='ice')`: crystal radius at ice cloud top | `mask.aerocom('top', phase='ice')`: ice cloud fraction seen from above |
+| none | `T_mid.weighted(W('top')).sum('lev')`: temperature at cloud top | `W('top').sum('lev')`: cloud fraction seen from above |
+| `'liq'` | `eff_radius_qc.weighted(W('top', phase='liq')).sum('lev')`: droplet radius at liquid cloud top | `W('top', phase='liq').sum('lev')`: liquid cloud fraction seen from above |
+| `'ice'` | `eff_radius_qi.weighted(W('top', phase='ice')).sum('lev')`: crystal radius at ice cloud top | `W('top', phase='ice').sum('lev')`: ice cloud fraction seen from above |
 
 Use `phase` for a property of one phase of the cloud (e.g., `nc` or
 `eff_radius_qc` with `'liq'`, `ni` or `eff_radius_qi` with `'ice'`), and no
@@ -61,7 +66,7 @@ $X$ can be any expression. The in-cloud droplet number concentration at
 liquid cloud top, per volume of air, is
 
 ```yaml
-- cdnc_top := (nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0)).aerocom('top', phase='liq')
+- cdnc_top := (nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0)).weighted(cldfrac_tot.aerocom_weights('top', phase='liq')).sum('lev')
 ```
 
 where `pseudo_density/dz/gravit` is the air density, which turns `nc` (per
@@ -72,11 +77,10 @@ be by zero.
 
 Only the layers with a nonzero weight are summed, so `X` need not be finite
 anywhere else. If `X` is masked (e.g., it is the result of `where(..)`), its
-invalid layers are skipped too.
+invalid layers are skipped too, and a column with no valid layer gives 0, as
+xarray's weighted sum does.
 
-The weights $\Phi_{k} w_{k}$ are available as an expression of their own,
-`cldfrac_tot.aerocom_weights('top', phase='liq')`. `X.aerocom(..)` is
-computed from them, so all fields sampled at the same position and with the
-same phase share one computation of the weights.
+The weights are a diagnostic of their own, so all fields sampled at the same
+position and with the same phase share one computation of them.
 
 Most studies in this topic refer a technical report by Tiedtke et al. (1979)[@tiedtke_ecmwf_1979]. Another more recent general reference that may be of interest is that of Räisänen et al. (2004)[@raisanen2004stochastic].

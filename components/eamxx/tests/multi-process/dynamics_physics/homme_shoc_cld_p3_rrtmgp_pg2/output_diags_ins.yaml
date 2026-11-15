@@ -56,13 +56,14 @@ fields:
       - T_bcast   := T_mid.mean('lev').broadcast_like(T_mid)
       # The int index pair is promoted to Real, since IO writes only Real fields.
       - p500_idx  := p_mid.searchsorted(500, units='hPa')*1.0
-      - T_cldtop    := T_mid.aerocom('top')
-      - T_cldbot    := T_mid.aerocom('bot')
-      - rel_cldtop  := eff_radius_qc.aerocom('top', phase='liq')
-      - rei_cldtop  := eff_radius_qi.aerocom('top', phase='ice')
-      - cld_cldtop  := mask.aerocom('top')
-      - liq_cldtop  := mask.aerocom('top', phase='liq')
-      - ice_cldtop  := mask.aerocom('top', phase='ice')
+      # AeroCom cloud top/bottom: sums weighted by the AeroCom weights
+      - T_cldtop    := T_mid.weighted(cldfrac_tot.aerocom_weights('top')).sum('lev')
+      - T_cldbot    := T_mid.weighted(cldfrac_tot.aerocom_weights('bot')).sum('lev')
+      - rel_cldtop  := eff_radius_qc.weighted(cldfrac_tot.aerocom_weights('top', phase='liq')).sum('lev')
+      - rei_cldtop  := eff_radius_qi.weighted(cldfrac_tot.aerocom_weights('top', phase='ice')).sum('lev')
+      - cld_cldtop  := cldfrac_tot.aerocom_weights('top').sum('lev')
+      - liq_cldtop  := cldfrac_tot.aerocom_weights('top', phase='liq').sum('lev')
+      - ice_cldtop  := cldfrac_tot.aerocom_weights('top', phase='ice').sum('lev')
       - w_cldtop    := cldfrac_tot.aerocom_weights('top')
 
       # --- Composition ------------------------------------------------------
@@ -73,7 +74,7 @@ fields:
       - w_up      := omega.where(omega<=-0.1)
       - qv_hist   := qv.histogram(bins=[-1,0,1e-5,1e-4])
       # Divided by the cloud fraction only where there is cloud.
-      - cdnc_cldtop := (nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0)).aerocom('top', phase='liq')
+      - cdnc_cldtop := (nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0)).weighted(cldfrac_tot.aerocom_weights('top', phase='liq')).sum('lev')
 
       # NOTE: 'over_dt' and 'tend' are NOT here on purpose. They divide by the
       #       time elapsed since the start of the step, and an INSTANT stream

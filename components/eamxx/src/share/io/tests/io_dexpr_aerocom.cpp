@@ -22,8 +22,8 @@
 #include <vector>
 
 /*
- * Fields sampled at cloud top/bottom with aerocom(..) reach the file, and
- * requests at the same position and phase share one weights diag.
+ * Fields sampled at cloud top/bottom, X.weighted(cldfrac_tot.aerocom_weights(..)).sum('lev'),
+ * reach the file, and requests at the same position and phase share one weights diag.
  */
 
 namespace scream {
@@ -110,14 +110,17 @@ TEST_CASE ("io_dexpr_aerocom")
   params.set<std::string>("averaging_type","INSTANT");
   params.set<std::string>("floating_point_precision","real");
   params.sublist("fields").sublist(gname).set<std::vector<std::string>>("field_names",{
-    "T_top      := T_mid.aerocom('top')",
-    "T_bot      := T_mid.aerocom('bot')",
-    "cld_top    := mask.aerocom('top')",
-    "cld_liq    := mask.aerocom('top', phase='liq')",
-    "nc_top     := nc.aerocom('top', phase='liq')",
+    "T_top      := T_mid.weighted(cldfrac_tot.aerocom_weights('top')).sum('lev')",
+    "T_bot      := T_mid.weighted(cldfrac_tot.aerocom_weights('bot')).sum('lev')",
+    // The cloud fraction seen from the top is the sum of the weights
+    "cld_top    := cldfrac_tot.aerocom_weights('top').sum('lev')",
+    // Spelled differently, rendered the same: one weights diag
+    "cld_liq    := cldfrac_tot.aerocom_weights('top', phase = 'liq').sum('lev')",
+    "nc_top     := nc.weighted(cldfrac_tot.aerocom_weights('top',phase='liq')).sum('lev')",
     // In-cloud droplet number per volume: the cloud fraction is zero at all
     // but one level, and masked there, so nothing is divided by zero
-    "cdnc_top   := (nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0)).aerocom('top', phase='liq')",
+    "cdnc_top   := (nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0))"
+                   ".weighted(cldfrac_tot.aerocom_weights('top', phase='liq')).sum('lev')",
   });
   auto& ctrl_pl = params.sublist("output_control");
   ctrl_pl.set<std::string>("frequency_units","nsteps");
@@ -137,14 +140,8 @@ TEST_CASE ("io_dexpr_aerocom")
     for (const auto& [name,cls] : DiagRepo::classes()) {
       ++nclass[cls];
     }
-    REQUIRE (nclass["AeroComCld"]==6);
+    REQUIRE (nclass["VertContract"]==6);
     REQUIRE (nclass["AeroComWeights"]==3);
-    const auto repo = DiagRepo::classes();
-    for (const std::string w : {"cldfrac_tot.aerocom_weights('top')",
-                                "cldfrac_tot.aerocom_weights('top',phase='liq')",
-                                "cldfrac_tot.aerocom_weights('bot')"}) {
-      REQUIRE (repo.count(w)==1);
-    }
 
     auto t = t0 + 1;
     om.init_timestep(t0,1);

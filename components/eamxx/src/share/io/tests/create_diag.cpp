@@ -434,36 +434,43 @@ TEST_CASE("create_diag")
   }
 
   SECTION ("dexpr_aerocom") {
-    auto d1 = create_diagnostic("T_mid.aerocom('top')",grid);
-    REQUIRE (std::dynamic_pointer_cast<AeroComCld>(d1)!=nullptr);
+    // A field at cloud top is a sum weighted by the AeroCom weights
+    const std::string w_top = "cldfrac_tot.aerocom_weights('top')";
+    auto d1 = create_diagnostic("T_mid.weighted(" + w_top + ").sum('lev')",grid);
+    REQUIRE (std::dynamic_pointer_cast<VertContract>(d1)!=nullptr);
     REQUIRE (d1->get_params().get<std::string>("field_name")=="T_mid");
-    REQUIRE (d1->get_params().get<std::string>("position")=="top");
-    REQUIRE (d1->get_params().get<std::string>("phase")=="none");
+    REQUIRE (d1->get_params().get<std::string>("contract_method")=="sum");
 
-    // 'mask' stands for 1, and is not an input
-    auto d2 = create_diagnostic("mask.aerocom('bot', phase='ice')",grid);
-    REQUIRE (d2->get_params().get<std::string>("field_name")=="mask");
-    REQUIRE (d2->get_params().get<std::string>("position")=="bot");
-    REQUIRE (d2->get_params().get<std::string>("phase")=="ice");
-    REQUIRE (d2->get_input_fields_names()==std::list<std::string>{"cldfrac_tot.aerocom_weights('bot',phase='ice')"});
-
-    // The operator asks for its weights by exactly the name that builds them
-    auto d3 = create_diagnostic("(nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0)).aerocom('top', phase='liq')",grid);
-    REQUIRE (d3->get_params().get<std::string>("field_name")=="((((nc*pseudo_density)/dz)/gravit)/cldfrac_tot.where((cldfrac_tot>0)))");
-    const auto& d3_in = d3->get_input_fields_names();
-    const std::string w_name = "cldfrac_tot.aerocom_weights('top',phase='liq')";
-    REQUIRE (std::find(d3_in.begin(),d3_in.end(),w_name)!=d3_in.end());
+    // The weights go down by name, and that name builds them
+    const auto& d1_in = d1->get_input_fields_names();
+    const auto w_name = d1->get_params().get<std::string>("weight_name");
+    REQUIRE (std::find(d1_in.begin(),d1_in.end(),w_name)!=d1_in.end());
     auto w = create_diagnostic(w_name,grid);
     REQUIRE (std::dynamic_pointer_cast<AeroComWeights>(w)!=nullptr);
     REQUIRE (w->get_params().get<std::string>("position")=="top");
-    REQUIRE (w->get_params().get<std::string>("phase")=="liq");
+    REQUIRE (w->get_params().get<std::string>("phase")=="none");
     REQUIRE (w->get_input_fields_names()==std::list<std::string>{"cldfrac_tot","qc","qi"});
 
-    REQUIRE_THROWS (create_diagnostic("T_mid.aerocom('middle')",grid));
-    REQUIRE_THROWS (create_diagnostic("T_mid.aerocom('top',phase='water')",grid));
-    REQUIRE_THROWS (create_diagnostic("T_mid.aerocom(top)",grid));
-    REQUIRE_THROWS (create_diagnostic("T_mid.aerocom()",grid));
+    // Two fields at the same position and phase ask for the same weights
+    auto d2 = create_diagnostic("nc.weighted(cldfrac_tot.aerocom_weights('top', phase='liq')).sum('lev')",grid);
+    auto d3 = create_diagnostic("(nc*pseudo_density/dz/gravit/cldfrac_tot.where(cldfrac_tot>0))"
+                                ".weighted(cldfrac_tot.aerocom_weights('top', phase='liq')).sum('lev')",grid);
+    REQUIRE (d2->get_params().get<std::string>("weight_name")==d3->get_params().get<std::string>("weight_name"));
+    auto w2 = create_diagnostic(d2->get_params().get<std::string>("weight_name"),grid);
+    REQUIRE (w2->get_params().get<std::string>("phase")=="liq");
+
+    // The cloud fraction seen from below is the sum of the weights
+    auto d4 = create_diagnostic("cldfrac_tot.aerocom_weights('bot', phase='ice').sum('lev')",grid);
+    REQUIRE (std::dynamic_pointer_cast<VertContract>(d4)!=nullptr);
+    REQUIRE (not d4->get_params().isParameter("weight_name"));
+
+    REQUIRE_THROWS (create_diagnostic("cldfrac_tot.aerocom_weights('middle')",grid));
+    REQUIRE_THROWS (create_diagnostic("cldfrac_tot.aerocom_weights('top',phase='water')",grid));
+    REQUIRE_THROWS (create_diagnostic("cldfrac_tot.aerocom_weights(top)",grid));
+    REQUIRE_THROWS (create_diagnostic("cldfrac_tot.aerocom_weights()",grid));
     REQUIRE_THROWS (create_diagnostic("qc.aerocom_weights('top')",grid));
+    // the operator is gone: aerocom is a weighted sum
+    REQUIRE_THROWS (create_diagnostic("T_mid.aerocom('top')",grid));
   }
 
   SECTION ("dexpr_rejects") {

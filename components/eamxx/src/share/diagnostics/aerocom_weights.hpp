@@ -16,8 +16,11 @@ namespace scream {
  *  - position: 'top' or 'bot'
  *  - phase: 'liq', 'ice', or 'none' (default)
  *
- * AeroComCld contracts a field against these weights. They are a diag of their
- * own so that all fields sampled at the same position and phase share them.
+ * A field X is sampled at cloud top by contracting it against them, as in
+ * X.weighted(cldfrac_tot.aerocom_weights('top')).sum('lev') (see VertContract);
+ * their sum over the levels is the cloud fraction seen from the top. They are a
+ * diag of their own so that all fields sampled at the same position and phase
+ * share them.
  * See docs/technical/aerocom_cldtop.md for the algorithm.
  */
 
@@ -33,8 +36,8 @@ class AeroComWeights : public AbstractDiagnostic {
   // The name of the diagnostic CLASS (not the computed field)
   std::string name() const override { return "AeroComWeights"; }
 
-  // The name of the output field: the expression that builds this diag, and
-  // the name AeroComCld asks for. Throws on an invalid position or phase.
+  // The name of the output field when built directly, not from an expression:
+  // the expression that builds this diag. Throws on an invalid position or phase.
   static std::string expression (const std::string& position, const std::string& phase);
 
  protected:

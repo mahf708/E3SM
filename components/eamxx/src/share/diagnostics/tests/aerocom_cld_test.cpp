@@ -62,8 +62,10 @@ HostView2 weights_reference (const std::string& position, const std::string& pha
   return w;
 }
 
-// The reference of X.aerocom(position,phase=phase): the sum of X*W over the
-// levels with nonzero weight (and valid X, if X is masked). X=1 for 'mask'.
+// The reference of X.weighted(cldfrac_tot.aerocom_weights(position,phase=phase)).sum('lev'):
+// the sum of X*W over the levels with nonzero weight (and valid X, if X is masked).
+// X=1 for 'mask', which stands for the sum of the weights, W.sum('lev'), the cloud
+// fraction seen from the top (or bottom).
 HostView1 sample_reference (const std::string& X, const std::string& position,
                             const std::string& phase, const fields_t& fields)
 {
@@ -105,15 +107,21 @@ create_weights (const std::string& position, const std::string& phase,
   return w;
 }
 
+// X.weighted(W).sum('lev'), what the expression lowers to; for 'mask', W.sum('lev')
 std::shared_ptr<AbstractDiagnostic>
 create_sampler (const std::string& X, const std::shared_ptr<AbstractDiagnostic>& w,
                 const fields_t& fields, const std::shared_ptr<const AbstractGrid>& grid)
 {
+  const auto& wname = w->get().name();
   ekat::ParameterList params;
-  params.set<std::string>("field_name",X);
-  params.set<std::string>("position",w->get_params().get<std::string>("position"));
-  params.set<std::string>("phase",w->get_params().get<std::string>("phase"));
-  auto d = DiagnosticFactory::instance().create("AeroComCld",grid->get_comm(),params,grid);
+  params.set<std::string>("contract_method","sum");
+  if (X=="mask") {
+    params.set<std::string>("field_name",wname);
+  } else {
+    params.set<std::string>("field_name",X);
+    params.set<std::string>("weight_name",wname);
+  }
+  auto d = DiagnosticFactory::instance().create("VertContract",grid->get_comm(),params,grid);
   if (X!="mask") {
     d->set_input_field(fields.at(X));
   }
@@ -122,7 +130,7 @@ create_sampler (const std::string& X, const std::shared_ptr<AbstractDiagnostic>&
   return d;
 }
 
-// X.aerocom(position,phase=phase), from new diags
+// X sampled at cloud top/bottom, from the diags the expression lowers to
 HostView1 sample_diag (const std::string& X, const std::string& position, const std::string& phase,
                   const fields_t& fields, const std::shared_ptr<const AbstractGrid>& grid)
 {
@@ -437,13 +445,11 @@ TEST_CASE("aerocom_cld_setup") {
   params.set<std::string>("field_name","T_mid");
   params.set<std::string>("position","middle");
   REQUIRE_THROWS (factory.create("AeroComWeights",comm,params,grid));
-  REQUIRE_THROWS (factory.create("AeroComCld",comm,params,grid));
   params.set<std::string>("position","top");
   params.set<std::string>("phase","water");
   REQUIRE_THROWS (factory.create("AeroComWeights",comm,params,grid));
-  REQUIRE_THROWS (factory.create("AeroComCld",comm,params,grid));
 
-  // The sampler asks for the weights by the name they are built with
+  // The weights are named after the expression that builds them
   auto fields = create_inputs(grid);
   auto w = create_weights("top","liq",fields,grid);
   REQUIRE (w->get().name()=="cldfrac_tot.aerocom_weights('top',phase='liq')");
