@@ -216,6 +216,17 @@ Notes:
   where the `where(..)` keeps the division away from levels with no cloud.
   Fields sampled at the same position and phase share one computation of the
   weights. See [the AeroCom algorithm](../../technical/aerocom_cldtop.md).
+  In an output yaml, the `aliases:` section saves typing the weights in full
+  for every field:
+
+  ```yaml
+  aliases:
+    - liqtop := cldfrac_tot.aerocom_weights('top', phase='liq')
+    - icetop := cldfrac_tot.aerocom_weights('top', phase='ice')
+  field_names:
+    - rel_liqtop := eff_radius_qc.sum('lev', weights=liqtop)
+    - rei_icetop := eff_radius_qi.sum('lev', weights=icetop)
+  ```
 - Histogram bin edges are numbers in increasing order. They may be negative,
   and may be written with an exponent (`bins=[-1,0,1e-5,1e-4]`).
 
