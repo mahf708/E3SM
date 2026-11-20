@@ -227,6 +227,7 @@ Notes:
     - rel_liqtop := eff_radius_qc.sum('lev', weights=liqtop)
     - rei_icetop := eff_radius_qi.sum('lev', weights=icetop)
   ```
+
 - Histogram bin edges are numbers in increasing order. They may be negative,
   and may be written with an exponent (`bins=[-1,0,1e-5,1e-4]`).
 
