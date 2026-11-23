@@ -50,3 +50,24 @@ window-mean fluxes, with shortwave put back on the diurnal cycle by instantaneou
 5. CIME: `emulatoratm` component dir, grids, domains, maps, compset. Gate: case builds, 5 days run, ELM finite.
 6. Science checks against `v3.LR.historical_0101` over held-out years (1995-1999, 2040+).
 7. Generalize: Samudra ocean (`emulatorocn`), shared gather/scatter for multi-rank components.
+
+## Status (2026-11-23)
+
+Steps 1-5 done. Case `F20TR-EMUATM.t1` (pm-cpu, MCT driver, ACE P1 on CPU on the root rank, 128 ranks) ran 2 days
+from 1995-01-01 (held out) to successful termination, ~150 s per simulated day. Against `v3.LR.historical_0101`
+(`python/tools/check_coupled_run.py`), day 2 over land: ELM surface temperature bias -0.44 K, RMSE 2.44 K
+(persistence 8.26 K); 2 m temperature RMSE 1.89 K (6.39 K); ACE's own 2 m temperature 1.64 K (5.94 K); no
+non-finite field. Shortwave reaches ELM on the diurnal cycle (Sahara column: 0 at night, 752 W/m2 at noon).
+
+Case settings beyond the compset's defaults, all mirroring the training member: ELM `finidat` from its 1995-01-01
+restart, `flanduse_timeseries` c240308 (master's default for this configuration has crop dimensions), and
+`check_dynpft_consistency = .false.`; `--driver mct`.
+
+Known gaps, in order:
+- ACE on GPU (pm-gpu) for speed; then month-long runs and ACE-alone vs ACE+ELM against truth.
+- Emulator restarts (the cap refuses `continue`/`branch`).
+- Aerosol deposition is zero (ELM requires `atm_aero`): use datm's prescribed deposition stream.
+- MOAB driver (E3SM's default): the cap must register its mesh with iMOAB.
+- Prescribed SST is observed (HadOI); the member's own SST would make comparisons cleaner.
+- Inputdata (domain, maps) and default paths (checkpoint, venv, IC) are on scratch.
+- Ocean (Samudra) as `emulatorocn`, through the same cap.

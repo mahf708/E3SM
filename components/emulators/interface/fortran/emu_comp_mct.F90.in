@@ -126,6 +126,10 @@ contains
 
          call seq_infodata_putdata(infodata, @COMP@_present=.true., @COMP@_prognostic=.true., &
                                    @COMP@_nx=nx, @COMP@_ny=ny)
+         ! The land requires aerosol deposition from an atmosphere. The cap exports
+         ! every a2x field; deposition the emulator does not produce is zero (and
+         ! listed above), i.e. no aerosol darkening of snow.
+@IF_ATM@         call seq_infodata_putdata(infodata, atm_aero=.true.)
 @IF_ATM@         call seq_timemgr_EClockGetData(EClock, curr_cday=nextsw_cday)
 @IF_ATM@         call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
       else
