@@ -21,6 +21,9 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
   seed                torch seed for the network's noise (default 0)
   solar_constant      W/m2 (default 1360.57, fitted to E3SMv3's SOLIN)
   orbit_year          year for Berger's elements if the driver gives no orbit (default 1990, E3SM's fixed year)
+  aerosol_files       colon-separated monthly aerosol deposition files (datm's presaero variables, e.g. the CMIP6
+                      historical and SSP2-4.5 files); exported as Faxa_bc*, Faxa_oc*, Faxa_dst*. ACE predicts no
+                      deposition, and without these the land sees none (no aerosol darkening of snow).
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ import math
 import numpy as np
 
 from .insolation import Insolation, Orbit
+from .prescribed import AEROSOL_DEPOSITION, PrescribedMonthly
 from .surface import A2X_FIELDS, SurfaceOptions, compute_surface_exports, surface_inputs_from_coupler
 
 LOG = logging.getLogger("e3sm_fme")
@@ -87,6 +91,7 @@ class AceAtmosphere:
         self.calls_per_step = int(ACE_DT // self.coupling_dt)
         self.device = opts.get("device") or ("cuda" if torch.cuda.is_available() else "cpu")
         self.seed = int(opts.get("seed", 0))
+        self.checkpoint_path = opts["checkpoint"]
         self._load_stepper(opts["checkpoint"], _as_bool(opts.get("use_ema", "true")))
         start = datetime.datetime.fromisoformat(opts["start"])
         self.start_seconds = NoLeapTime.seconds(*ymd_tod(start))
@@ -95,6 +100,9 @@ class AceAtmosphere:
         self.insolation = Insolation(Orbit.for_year(int(opts.get("orbit_year", 1990))),
                                      self.lat2d, self.lon2d, s0=float(opts.get("solar_constant", 1360.57)))
         self.surface_options = SurfaceOptions()
+        aerosol_files = [f for f in str(opts.get("aerosol_files", "")).split(":") if f]
+        self.aerosols = (PrescribedMonthly(aerosol_files, AEROSOL_DEPOSITION, self.lat2d, self.lon2d)
+                         if aerosol_files else None)
         self.time_seconds: float | None = None
         self.window_start: float | None = None
         self.state_lo = None  # state at the window start (dict of numpy (nlat, nlon))
@@ -186,6 +194,42 @@ class AceAtmosphere:
     def finalize(self):
         pass
 
+    # ---------------------------------------------------------------- restarts
+    def write_restart(self, path: str):
+        """Everything later outputs depend on: the clock, the open window, fme's stepper state, the RNGs."""
+        torch = self._torch
+        state = {
+            "format": 1,
+            "checkpoint": self.checkpoint_path,
+            "start_seconds": self.start_seconds,
+            "time_seconds": self.time_seconds,
+            "window_start": self.window_start,
+            "state_lo": self.state_lo,
+            "state_hi": self.state_hi,
+            "fluxes": self.fluxes,
+            "diagnostics": getattr(self, "diagnostics", None),
+            "stepper_state": self.stepper_state,
+            "n_steps": self.n_steps,
+            "rng_cpu": torch.get_rng_state(),
+            "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        }
+        torch.save(state, path)
+
+    def read_restart(self, path: str):
+        torch = self._torch
+        state = torch.load(path, map_location=self.device, weights_only=False)
+        if state.get("format") != 1:
+            raise ValueError(f"{path}: unknown restart format {state.get('format')}")
+        if state["checkpoint"] != self.checkpoint_path or state["start_seconds"] != self.start_seconds:
+            raise ValueError(f"{path} was written by a run of {state['checkpoint']} started at "
+                             f"{NoLeapTime.ymd_tod(state['start_seconds'])}, not this one")
+        for key in ("time_seconds", "window_start", "state_lo", "state_hi", "fluxes", "diagnostics",
+                    "stepper_state", "n_steps"):
+            setattr(self, key, state[key])
+        torch.set_rng_state(state["rng_cpu"].cpu())
+        if state["rng_cuda"] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all([s.cpu() for s in state["rng_cuda"]])
+
     # ---------------------------------------------------------------- stepping
     def _grid(self, a) -> np.ndarray:
         return np.asarray(a, dtype=np.float64).reshape(NLAT, NLON)
@@ -262,6 +306,8 @@ class AceAtmosphere:
             co2_ppmv = 1.0e6 * self.co2(mid)
             a2x["Sa_co2diag"] = np.full_like(self.phis, co2_ppmv)
             a2x["Sa_co2prog"] = np.full_like(self.phis, co2_ppmv)
+        if self.aerosols is not None:
+            a2x.update(self.aerosols.at(mid))
         for name, view in outputs.items():
             if name in a2x:
                 view[...] = a2x[name].reshape(view.shape)

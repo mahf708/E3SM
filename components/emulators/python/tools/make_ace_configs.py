@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from create_emulator_config_files import CoupledField, CouplingPlan, EmulatorConfig, Field, Model  # noqa: E402
 from e3sm_fme.ace_atmosphere import A2X_EXTRA, X2A_FIELDS  # noqa: E402
+from e3sm_fme.prescribed import AEROSOL_DEPOSITION  # noqa: E402
 from e3sm_fme.surface import A2X_FIELDS  # noqa: E402
 
 
@@ -35,13 +36,15 @@ def main(argv=None):
     p.add_argument("--seed", default="0")
     p.add_argument("--coupling-dt", default="1800")
     p.add_argument("--name", default="atm")
+    p.add_argument("--aerosol-files", default="", help="colon-separated prescribed aerosol deposition files")
     p.add_argument("--diagnostics", nargs="*", default=[],
                    help="ACE outputs to export under their own names (to cpl7 history or tests)")
     a = p.parse_args(argv)
 
     column = ["column"]
     inputs = [Field(name=n, dimensions=column) for n in X2A_FIELDS]
-    outputs = [Field(name=n, dimensions=column) for n in (*A2X_FIELDS, *A2X_EXTRA, *a.diagnostics)]
+    aerosols = tuple(AEROSOL_DEPOSITION.values()) if a.aerosol_files else ()
+    outputs = [Field(name=n, dimensions=column) for n in (*A2X_FIELDS, *A2X_EXTRA, *aerosols, *a.diagnostics)]
     python_path = ":".join(x for x in (str(HERE.parent), a.python_path) if x)
     options = {
         "python_module": "e3sm_fme.ace_atmosphere",
@@ -57,6 +60,8 @@ def main(argv=None):
         options["device"] = a.device
     if a.python_home:
         options["python_home"] = a.python_home
+    if a.aerosol_files:
+        options["aerosol_files"] = a.aerosol_files
     atm = EmulatorConfig(name=a.name, model=Model(backend="python", path=a.checkpoint, options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
     cpl7 = EmulatorConfig(name="cpl7", model=Model(backend="stub"), dimensions=column,

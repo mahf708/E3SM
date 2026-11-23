@@ -11,25 +11,6 @@
     <desc>Name of atmospheric component</desc>
   </entry>
 
-  <entry id="EMULATOR_PYTHON_VENV">
-    <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/ace/.venv</default_value>
-    <group>build_component_emulatoratm</group>
-    <file>env_build.xml</file>
-    <desc>Virtual environment the emulators' Python models run in. The embedded
-      interpreter is built against its Python, and its site-packages are on the
-      model's path. (Development default: the fme environment on Perlmutter.)</desc>
-  </entry>
-
-  <entry id="EMULATOR_PYTHON_PATH">
-    <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/ace:/pscratch/sd/m/mahf708/s2d-revive/tools/overlay</default_value>
-    <group>run_component_emulatoratm</group>
-    <file>env_run.xml</file>
-    <desc>Colon-separated directories with the model's own Python packages
-      (e.g. an fme source tree), ahead of the virtual environment's.</desc>
-  </entry>
-
   <entry id="EMULATORATM_CHECKPOINT">
     <type>char</type>
     <default_value>/pscratch/sd/m/mahf708/ace/configs/experiments/2026-10-30-e3sm-hist-v2026.10.0/runs/atm-S-blend-full-pc2/training_checkpoints/ema_ckpt_0027.tar</default_value>
@@ -55,6 +36,16 @@
     <file>env_run.xml</file>
     <desc>co2vmr(time), mol/mol: the atmosphere's CO2 input, also exported to the
       land as Sa_co2diag/Sa_co2prog.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_AEROSOL_FILES">
+    <type>char</type>
+    <default_value>$DIN_LOC_ROOT/atm/cam/chem/trop_mozart_aero/aero/aerosoldep_WACCM.ensmean_monthly_hist_1849-2015_0.9x1.25_CMIP6_c180926.nc:$DIN_LOC_ROOT/atm/cam/chem/trop_mozart_aero/aero/aerodep_clm_SSP245_b.e21.BWSSP245cmip6.f09_g17.CMIP6-SSP2-4.5-WACCM.001_2014-2101_monthly_0.9x1.25_c190401.nc</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Colon-separated monthly aerosol deposition files (datm presaero variables) the
+      atmosphere exports to the surface, since ACE predicts none. Empty: no deposition.
+      Default: CMIP6 historical, then SSP2-4.5 (the training member's scenario after 2015).</desc>
   </entry>
 
   <entry id="EMULATORATM_DEVICE">

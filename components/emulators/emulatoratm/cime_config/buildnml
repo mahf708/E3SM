@@ -56,6 +56,11 @@ def buildnml(case, caseroot, compname):
            "--python-home", home,
            "--seed", str(case.get_value("EMULATORATM_SEED")),
            "--coupling-dt", str(coupling_dt)]
+    aerosols = case.get_value("EMULATORATM_AEROSOL_FILES")
+    if aerosols:
+        for f in aerosols.split(":"):
+            expect(os.path.isfile(f), f"EMULATORATM_AEROSOL_FILES: {f} does not exist")
+        cmd += ["--aerosol-files", aerosols]
     device = case.get_value("EMULATORATM_DEVICE")
     if device:
         cmd += ["--device", device]
