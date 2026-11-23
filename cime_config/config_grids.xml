@@ -3115,6 +3115,20 @@
       <mask>IcoswISC30E3r5</mask>
     </model_grid>
 
+    <!-- Emulated atmosphere, ocean and sea ice on one grid (the fme/ACE and
+         Samudra emulators' training grid), E3SMv3's land and rivers on r05.
+         The ocean's mask and fractions are E3SMv3's ocean (IcoswISC30E3r5)
+         on this grid, so the land domain is E3SMv3's too. -->
+    <model_grid alias="gauss180x360_r05_gauss180x360">
+      <grid name="atm">gauss180x360</grid>
+      <grid name="lnd">r05</grid>
+      <grid name="ocnice">gauss180x360</grid>
+      <grid name="rof">r05</grid>
+      <grid name="glc">null</grid>
+      <grid name="wav">null</grid>
+      <mask>IcoswISC30E3r5</mask>
+    </model_grid>
+
     <model_grid alias="ne30pg2_r05_IcoswISC30E3r5">
       <grid name="atm">ne30np4.pg2</grid>
       <grid name="lnd">r05</grid>
@@ -4135,6 +4149,7 @@
            Legendre-Gauss latitudes (south first) and 0.5E, 1.5E, ...: where
            ACE's data are. -->
       <file grid="atm" mask="IcoswISC30E3r5">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/share/domains/domain.lnd.gauss180x360_IcoswISC30E3r5.20261123.nc</file>
+      <file grid="ice|ocn" mask="IcoswISC30E3r5">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/share/domains/domain.ocn.gauss180x360_IcoswISC30E3r5.20261123.nc</file>
       <desc>gauss180x360 is the 180x360 Gaussian grid of the fme/ACE atmosphere emulators</desc>
     </domain>
 
@@ -5015,6 +5030,15 @@
     <gridmap atm_grid="gauss180x360" rof_grid="r05">
       <map name="ATM2ROF_FMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20261123.nc</map>
       <map name="ATM2ROF_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_trbilin.20261123.nc</map>
+    </gridmap>
+
+    <gridmap rof_grid="r05" ocn_grid="gauss180x360">
+      <map name="ROF2OCN_LIQ_RMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/r05/map_r05_to_gauss180x360_cstmnn.r150e300.20261123.nc</map>
+      <map name="ROF2OCN_ICE_RMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/r05/map_r05_to_gauss180x360_cstmnn.r150e300.20261123.nc</map>
+    </gridmap>
+
+    <gridmap ocn_grid="gauss180x360" rof_grid="r05">
+      <map name="OCN2ROF_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20261123.nc</map>
     </gridmap>
 
     <gridmap atm_grid="ne30np4.pg2" lnd_grid="r05">

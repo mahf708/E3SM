@@ -593,4 +593,12 @@
     <lname>20TR_EMULATORATM_ELM%CNPRDCTCBCTOP_MPASSI%PRES_DOCN%DOM_MOSART_SGLC_SWAV</lname>
   </compset>
 
+  <!-- Emulated atmosphere (fme/ACE), ocean and sea ice (fme/Samudra) over a
+       prognostic land and rivers: E3SMv3's historical coupled configuration
+       with EAM, MPAS-Ocean and MPAS-Seaice replaced. -->
+  <compset>
+    <alias>WCYCL20TR-EMU</alias>
+    <lname>20TR_EMULATORATM_ELM%CNPRDCTCBCTOP_EMULATORICE_EMULATOROCN_MOSART_SGLC_SWAV</lname>
+  </compset>
+
 </compsets>
