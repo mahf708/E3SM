@@ -5,7 +5,7 @@
     <rest_history_varname>unset</rest_history_varname>
     <rpointer>
       <rpointer_file>rpointer.atm$NINST_STRING</rpointer_file>
-      <rpointer_content>$CASE.emulatoratm$NINST_STRING.r.$DATENAME.nc</rpointer_content>
+      <rpointer_content>$CASE.emulatoratm$NINST_STRING.r.$DATENAME.pt</rpointer_content>
     </rpointer>
   </comp_archive_spec>
 </components>

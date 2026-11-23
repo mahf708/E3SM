@@ -16,13 +16,24 @@
 !> time at initialization. A prognostic @COMP@ is initialized in two phases;
 !> the first reads the grid and creates the emulator, the second (with the
 !> surface components' fields already in x2@C@) makes the first exports.
+!>
+!> Restarts: when the driver's restart alarm is on, the cap steps as usual and
+!> then has the emulator save its state to <case>.emulator@COMP@.r.<date>.pt,
+!> named in rpointer.@COMP@. A continue run reads it in the second init phase
+!> and repeats that step, which re-exports what the original run exported.
+!>
+!> Under the MOAB driver (HAVE_MOAB) the coupler exchanges fields only through
+!> iMOAB tags. The cap registers the component as a point cloud on its own
+!> communicator (as the data models do), gives the coupler the domain file to
+!> load its cells from, and copies tags to and from the MCT attribute vectors,
+!> which stay the emulator's staging buffers, around every step.
 module @COMP@_comp_mct
 
    use esmf
    use mct_mod
    use seq_cdata_mod,    only: seq_cdata, seq_cdata_setptrs
    use seq_infodata_mod, only: seq_infodata_type, seq_infodata_getdata, seq_infodata_putdata
-   use seq_timemgr_mod,  only: seq_timemgr_EClockGetData
+   use seq_timemgr_mod,  only: seq_timemgr_EClockGetData, seq_timemgr_RestartAlarmIsOn
    use seq_flds_mod,     only: seq_flds_@C@2x_fields, seq_flds_x2@C@_fields
    use seq_comm_mct,     only: seq_comm_suffix
    use shr_kind_mod,     only: R8=>SHR_KIND_R8, CL=>SHR_KIND_CL, CXX=>SHR_KIND_CXX
@@ -32,6 +43,10 @@ module @COMP@_comp_mct
    use shr_mpi_mod,      only: shr_mpi_bcast, shr_mpi_commrank
    use shr_dmodel_mod,   only: shr_dmodel_readgrid
    use emulator_cpl7_mod
+#ifdef HAVE_MOAB
+   use iso_c_binding,    only: C_NULL_CHAR
+   use seq_comm_mct,     only: @MOAB_APPID@
+#endif
 
    implicit none
    private
@@ -43,6 +58,8 @@ module @COMP@_comp_mct
    integer, parameter :: master_task = 0
    integer            :: mpicom, my_task, compid, logunit = 6
    character(len=16)  :: inst_suffix = ""
+   character(len=256) :: case_name = ""
+   logical            :: continue_run = .false.
    type(emulator_cpl7_type), save :: emu
    character(len=*), parameter :: tag = '(emulator @COMP@)'
 
@@ -66,7 +83,8 @@ contains
 
       call seq_cdata_setptrs(cdata, id=compid, mpicom=mpicom, gsMap=gsmap, dom=domain, &
                              infodata=infodata)
-      call seq_infodata_getdata(infodata, @COMP@_phase=phase, start_type=start_type)
+      call seq_infodata_getdata(infodata, @COMP@_phase=phase, start_type=start_type, &
+                                case_name=case_name)
       call shr_mpi_commrank(mpicom, my_task)
 
       if (phase == 1) then
@@ -80,9 +98,10 @@ contains
       call shr_file_setLogUnit(logunit)
 
       if (phase == 1) then
-         if (trim(start_type) /= 'startup') then
-            ! Emulator restarts are not written yet; refuse rather than restart from the IC.
-            call shr_sys_abort(tag//' only startup runs are supported, not '//trim(start_type))
+         continue_run = trim(start_type) == 'continue'
+         if (trim(start_type) /= 'startup' .and. .not. continue_run) then
+            ! A branch would read another case's restart; not supported yet.
+            call shr_sys_abort(tag//' startup and continue runs are supported, not '//trim(start_type))
          end if
 
          emulator_config = 'emulator_config.yaml'
@@ -117,6 +136,10 @@ contains
          call emulator_cpl7_init(emu, mpicom, trim(emulator_config), trim(coupling_plan), gids, &
                                  nx * ny, dt, seq_flds_x2@C@_fields, x2c%rAttr,                &
                                  seq_flds_@C@2x_fields, c2x%rAttr, summary, msg, rc)
+#ifdef HAVE_MOAB
+         call moab_init(domain, gids, lsize, infodata, trim(domain_file))
+         call moab_put_exports(c2x)  ! the coupler reads every export tag right after phase 1
+#endif
          deallocate(gids)
          if (rc /= 0) call shr_sys_abort(tag//' '//trim(msg))
          if (my_task == master_task) then
@@ -127,16 +150,17 @@ contains
          call seq_infodata_putdata(infodata, @COMP@_present=.true., @COMP@_prognostic=.true., &
                                    @COMP@_nx=nx, @COMP@_ny=ny)
          ! The land requires aerosol deposition from an atmosphere. The cap exports
-         ! every a2x field; deposition the emulator does not produce is zero (and
-         ! listed above), i.e. no aerosol darkening of snow.
+         ! every a2x field; whatever the emulator does not produce (listed above)
+         ! is zero. emulatoratm prescribes deposition (EMULATORATM_AEROSOL_FILES).
 @IF_ATM@         call seq_infodata_putdata(infodata, atm_aero=.true.)
 @IF_ATM@         call seq_timemgr_EClockGetData(EClock, curr_cday=nextsw_cday)
 @IF_ATM@         call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
+         ! Only a prognostic atmosphere gets a second init phase: every other
+         ! component makes its first exports now.
+@IF_NOT_ATM@         call first_exports(EClock, x2c, c2x)
       else
-         ! x2@C@ now holds the surface components' initial fields: the first exports
-         call seq_timemgr_EClockGetData(EClock, curr_ymd=ymd, curr_tod=tod)
-         call emulator_cpl7_step(emu, ymd, tod, msg, rc)
-         if (rc /= 0) call shr_sys_abort(tag//' '//trim(msg))
+         ! x2@C@ now holds the surface components' initial fields
+         call first_exports(EClock, x2c, c2x)
 @IF_ATM@         call seq_timemgr_EClockGetData(EClock, curr_cday=nextsw_cday)
 @IF_ATM@         call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
          if (my_task == master_task) write(logunit,'(a,i9,i6)') tag//' first exports at', ymd, tod
@@ -162,8 +186,16 @@ contains
 
       ! The driver has advanced its clock: exports are for the interval that starts now
       call seq_timemgr_EClockGetData(EClock, curr_ymd=ymd, curr_tod=tod)
+#ifdef HAVE_MOAB
+      call moab_get_imports(x2c)
+#endif
       call emulator_cpl7_step(emu, ymd, tod, msg, rc)
       if (rc /= 0) call shr_sys_abort(tag//' '//trim(msg))
+#ifdef HAVE_MOAB
+      ! every step: the driver rescales the export tags in place
+      call moab_put_exports(c2x)
+#endif
+      if (seq_timemgr_RestartAlarmIsOn(EClock)) call write_restart(ymd, tod)
 @IF_ATM@      call seq_timemgr_EClockGetData(EClock, next_cday=nextsw_cday)
 @IF_ATM@      call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
 
@@ -181,5 +213,156 @@ contains
          call shr_sys_flush(logunit)
       end if
    end subroutine @COMP@_final_mct
+
+   !> The first exports (on a continue run, the ones the original run exported
+   !> at this time, after restoring the emulator's state)
+   subroutine first_exports(EClock, x2c, c2x)
+      type(ESMF_Clock), intent(inout) :: EClock
+      type(mct_aVect),  intent(inout) :: x2c, c2x
+      integer :: ymd, tod, rc
+      character(len=CXX) :: msg
+      if (continue_run) call read_restart()
+      call seq_timemgr_EClockGetData(EClock, curr_ymd=ymd, curr_tod=tod)
+#ifdef HAVE_MOAB
+      call moab_get_imports(x2c)
+#endif
+      call emulator_cpl7_step(emu, ymd, tod, msg, rc)
+      if (rc /= 0) call shr_sys_abort(tag//' '//trim(msg))
+#ifdef HAVE_MOAB
+      call moab_put_exports(c2x)
+#endif
+   end subroutine first_exports
+
+   subroutine write_restart(ymd, tod)
+      integer, intent(in) :: ymd, tod
+      character(len=CL) :: fname
+      character(len=CXX) :: msg
+      integer :: unit, rc
+      write(fname,'(a,".emulator@COMP@",a,".r.",i4.4,"-",i2.2,"-",i2.2,"-",i5.5,".pt")') &
+         trim(case_name), trim(inst_suffix), ymd / 10000, mod(ymd / 100, 100), mod(ymd, 100), tod
+      call emulator_cpl7_write_restart(emu, trim(fname), msg, rc)
+      if (rc /= 0) call shr_sys_abort(tag//' '//trim(msg))
+      if (my_task == master_task) then
+         unit = shr_file_getunit()
+         open(unit, file='rpointer.@COMP@'//trim(inst_suffix), status='replace', form='formatted')
+         write(unit, '(a)') trim(fname)
+         close(unit)
+         call shr_file_freeunit(unit)
+         write(logunit,'(2a)') tag, ' wrote restart '//trim(fname)
+         call shr_sys_flush(logunit)
+      end if
+   end subroutine write_restart
+
+   subroutine read_restart()
+      character(len=CL) :: fname
+      character(len=CXX) :: msg
+      integer :: unit, rc, ierr
+      if (my_task == master_task) then
+         unit = shr_file_getunit()
+         open(unit, file='rpointer.@COMP@'//trim(inst_suffix), status='old', form='formatted', &
+              iostat=ierr)
+         if (ierr == 0) read(unit, '(a)', iostat=ierr) fname
+         if (ierr /= 0) call shr_sys_abort(tag//' cannot read rpointer.@COMP@'//trim(inst_suffix))
+         close(unit)
+         call shr_file_freeunit(unit)
+         write(logunit,'(2a)') tag, ' reading restart '//trim(fname)
+      end if
+      call shr_mpi_bcast(fname, mpicom)
+      call emulator_cpl7_read_restart(emu, trim(fname), msg, rc)
+      if (rc /= 0) call shr_sys_abort(tag//' '//trim(msg))
+   end subroutine read_restart
+
+#ifdef HAVE_MOAB
+   !> Registers the component with iMOAB as a point cloud of its columns, with
+   !> the domain tags and every coupler field as a tag, as datm does.
+   subroutine moab_init(domain, gids, lsize, infodata, domain_file)
+      use iMOAB, only: iMOAB_RegisterApplication, iMOAB_CreateVertices, iMOAB_DefineTagStorage, &
+                       iMOAB_SetIntTagStorage, iMOAB_SetDoubleTagStorage, &
+                       iMOAB_ResolveSharedEntities, iMOAB_UpdateMeshInfo
+      use shr_const_mod, only: SHR_CONST_PI
+      type(mct_gGrid),         intent(in) :: domain
+      integer,                 intent(in) :: gids(:), lsize
+      type(seq_infodata_type), intent(inout) :: infodata
+      character(len=*),        intent(in) :: domain_file
+      integer :: ierr, tagindex, i, cid
+      real(R8), allocatable :: xyz(:), values(:)
+      real(R8) :: lat, lon
+      character(len=8), parameter :: dom_tags(6) = &
+         [character(len=8) :: 'lat', 'lon', 'area', 'aream', 'frac', 'mask']
+      character(len=8), parameter :: dom_fields(6) = &
+         [character(len=8) :: 'lat', 'lon', 'area', 'area', 'frac', 'mask']
+
+      cid = @MOAB_CID_OFFSET@ + compid
+      ierr = iMOAB_RegisterApplication('EMU@COMP@'//C_NULL_CHAR, mpicom, cid, @MOAB_APPID@)
+      if (ierr /= 0) call shr_sys_abort(tag//' iMOAB_RegisterApplication failed')
+
+      allocate(xyz(3 * lsize))
+      do i = 1, lsize
+         lon = domain%data%rAttr(mct_aVect_indexRA(domain%data, 'lon'), i) * SHR_CONST_PI / 180.0_R8
+         lat = domain%data%rAttr(mct_aVect_indexRA(domain%data, 'lat'), i) * SHR_CONST_PI / 180.0_R8
+         xyz(3*i-2) = cos(lat) * cos(lon)
+         xyz(3*i-1) = cos(lat) * sin(lon)
+         xyz(3*i)   = sin(lat)
+      end do
+      ierr = iMOAB_CreateVertices(@MOAB_APPID@, 3 * lsize, 3, xyz)
+      if (ierr /= 0) call shr_sys_abort(tag//' iMOAB_CreateVertices failed')
+      ierr = iMOAB_DefineTagStorage(@MOAB_APPID@, 'GLOBAL_ID'//C_NULL_CHAR, 0, 1, tagindex)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot define GLOBAL_ID')
+      ierr = iMOAB_SetIntTagStorage(@MOAB_APPID@, 'GLOBAL_ID'//C_NULL_CHAR, lsize, 0, gids)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot set GLOBAL_ID')
+      ierr = iMOAB_ResolveSharedEntities(@MOAB_APPID@, lsize, gids)
+      if (ierr /= 0) call shr_sys_abort(tag//' iMOAB_ResolveSharedEntities failed')
+      ierr = iMOAB_UpdateMeshInfo(@MOAB_APPID@)
+      if (ierr /= 0) call shr_sys_abort(tag//' iMOAB_UpdateMeshInfo failed')
+
+      ! Domain: lat, lon (degrees), area (radians^2; aream starts equal to it), frac, mask
+      ierr = iMOAB_DefineTagStorage(@MOAB_APPID@, 'lat:lon:area:aream:frac:mask'//C_NULL_CHAR, 1, 1, tagindex)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot define the domain tags')
+      allocate(values(lsize))
+      do i = 1, size(dom_tags)
+         values(:) = domain%data%rAttr(mct_aVect_indexRA(domain%data, trim(dom_fields(i))), :)
+         ierr = iMOAB_SetDoubleTagStorage(@MOAB_APPID@, trim(dom_tags(i))//C_NULL_CHAR, lsize, 0, values)
+         if (ierr /= 0) call shr_sys_abort(tag//' cannot set the domain tag '//trim(dom_tags(i)))
+      end do
+
+      ierr = iMOAB_DefineTagStorage(@MOAB_APPID@, trim(seq_flds_x2@C@_fields)//C_NULL_CHAR, 1, 1, tagindex)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot define the import tags')
+      ierr = iMOAB_DefineTagStorage(@MOAB_APPID@, trim(seq_flds_@C@2x_fields)//C_NULL_CHAR, 1, 1, tagindex)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot define the export tags')
+
+      ! The coupler loads this component's cells from its domain file
+      call seq_infodata_putdata(infodata, @MOAB_MESH_KEY@=domain_file)
+   end subroutine moab_init
+
+   !> Import tags -> x2@C@ (iMOAB is field-major, MCT point-major)
+   subroutine moab_get_imports(x2c)
+      use iMOAB, only: iMOAB_GetDoubleTagStorage
+      type(mct_aVect), intent(inout) :: x2c
+      real(R8), allocatable :: buf(:,:)
+      integer :: ierr, n, lsize
+      n = mct_aVect_nRattr(x2c)
+      lsize = mct_aVect_lsize(x2c)
+      allocate(buf(lsize, n))
+      ierr = iMOAB_GetDoubleTagStorage(@MOAB_APPID@, trim(seq_flds_x2@C@_fields)//C_NULL_CHAR, &
+                                       lsize * n, 0, buf)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot read the import tags')
+      x2c%rAttr(:,:) = transpose(buf)
+   end subroutine moab_get_imports
+
+   !> c2x -> export tags
+   subroutine moab_put_exports(c2x)
+      use iMOAB, only: iMOAB_SetDoubleTagStorage
+      type(mct_aVect), intent(in) :: c2x
+      real(R8), allocatable :: buf(:,:)
+      integer :: ierr, n, lsize
+      n = mct_aVect_nRattr(c2x)
+      lsize = mct_aVect_lsize(c2x)
+      allocate(buf(lsize, n))
+      buf = transpose(c2x%rAttr)
+      ierr = iMOAB_SetDoubleTagStorage(@MOAB_APPID@, trim(seq_flds_@C@2x_fields)//C_NULL_CHAR, &
+                                       lsize * n, 0, buf)
+      if (ierr /= 0) call shr_sys_abort(tag//' cannot set the export tags')
+   end subroutine moab_put_exports
+#endif
 
 end module @COMP@_comp_mct

@@ -20,6 +20,7 @@
 
 #include "harness.hpp"
 
+#include <emulator.hpp>
 #include <emulator_config.hpp>
 #include <grid_types.hpp>
 
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <map>
 #include <cstring>
+#include <iostream>
 #include <memory>
 #include <numeric>
 #include <set>
@@ -221,27 +223,11 @@ public:
         }
       }
     }
-    int failed = 0;
-    std::string error;
-    if (rank_ == 0) {
-      try {
-        harness_->export_from_external("cpl7");
-        harness_->run_process(name_, ymd, tod);
-        harness_->import_to_external("cpl7");
-      } catch (const std::exception& e) {
-        failed = 1;
-        error = e.what();
-      }
-    }
-    // Every rank stops together, with the root's message
-    MPI_Bcast(&failed, 1, MPI_INT, 0, comm_);
-    if (failed) {
-      int len = static_cast<int>(error.size());
-      MPI_Bcast(&len, 1, MPI_INT, 0, comm_);
-      error.resize(len);
-      MPI_Bcast(error.data(), len, MPI_CHAR, 0, comm_);
-      throw std::runtime_error(error);
-    }
+    on_root([&] {
+      harness_->export_from_external("cpl7");
+      harness_->run_process(name_, ymd, tod);
+      harness_->import_to_external("cpl7");
+    });
     for (const auto& n : exports_) {
       if (rank_ == 0) {
         const auto& src = global_out_.at(n);
@@ -253,6 +239,14 @@ public:
       scatter(global, local);
       c2x_.put(c2x_.index(n), local);
     }
+  }
+
+  /// The emulator's state, for an exact restart (written by the root)
+  void write_restart(const std::string& path) {
+    on_root([&] { harness_->get_process<Emulator>(name_).write_restart(path); });
+  }
+  void read_restart(const std::string& path) {
+    on_root([&] { harness_->get_process<Emulator>(name_).read_restart(path); });
   }
 
   std::string summary() const {
@@ -270,6 +264,28 @@ public:
   }
 
 private:
+  /// Runs f on the root; every rank throws together, with the root's message
+  template <typename F> void on_root(F&& f) {
+    int failed = 0;
+    std::string error;
+    if (rank_ == 0) {
+      try {
+        f();
+      } catch (const std::exception& e) {
+        failed = 1;
+        error = e.what();
+      }
+    }
+    MPI_Bcast(&failed, 1, MPI_INT, 0, comm_);
+    if (failed) {
+      int len = static_cast<int>(error.size());
+      MPI_Bcast(&len, 1, MPI_INT, 0, comm_);
+      error.resize(len);
+      MPI_Bcast(error.data(), len, MPI_CHAR, 0, comm_);
+      throw std::runtime_error(error);
+    }
+  }
+
   void gather(const std::vector<double>& local, std::vector<double>& global) {
     if (rank_ == 0) {
       global.resize(gsize_);
@@ -297,6 +313,9 @@ private:
 };
 
 int fail(const std::exception& e, char* errmsg, int errlen) {
+  // The cap's abort message may be cut short (Python tracebacks are long), so
+  // the whole message also goes to stderr, which lands in the run's log
+  std::cerr << "emulator_cpl7: " << e.what() << std::endl;
   if (errmsg != nullptr && errlen > 0) {
     std::strncpy(errmsg, e.what(), static_cast<std::size_t>(errlen - 1));
     errmsg[errlen - 1] = '\0';
@@ -349,6 +368,28 @@ int emulator_cpl7_run(void* handle, int ymd, int tod, char* errmsg,
                       int errlen) {
   try {
     static_cast<Cpl7Harness*>(handle)->run(ymd, tod);
+    return 0;
+  } catch (const std::exception& e) {
+    return fail(e, errmsg, errlen);
+  }
+}
+
+/// Saves the emulator's state to `path` (written on the component's root).
+int emulator_cpl7_write_restart(void* handle, const char* path, char* errmsg,
+                                int errlen) {
+  try {
+    static_cast<Cpl7Harness*>(handle)->write_restart(path);
+    return 0;
+  } catch (const std::exception& e) {
+    return fail(e, errmsg, errlen);
+  }
+}
+
+/// Restores what emulator_cpl7_write_restart saved.
+int emulator_cpl7_read_restart(void* handle, const char* path, char* errmsg,
+                               int errlen) {
+  try {
+    static_cast<Cpl7Harness*>(handle)->read_restart(path);
     return 0;
   } catch (const std::exception& e) {
     return fail(e, errmsg, errlen);

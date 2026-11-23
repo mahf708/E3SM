@@ -61,6 +61,12 @@ public:
   /// Calls the model's set_time(ymd, tod) if it defines one.
   void set_time(int ymd, int tod) override;
 
+  /// Calls the model's write_restart(path) / read_restart(path). A Python
+  /// model may keep any state, so one that defines neither cannot restart
+  /// and these throw rather than silently start over.
+  void write_restart(const std::string &path) override;
+  void read_restart(const std::string &path) override;
+
   /// @copydoc InferenceBackend::finalize
   void finalize() override;
 

@@ -294,6 +294,29 @@ void PythonBackend::set_time(int ymd, int tod) {
           "calling set_time(ymd, tod)");
 }
 
+namespace {
+void call_restart_method(PyObject *model, const char *method,
+                         const std::string &path) {
+  GilGuard gil;
+  EMULATOR_INFER_REQUIRE(PyObject_HasAttrString(model, method) != 0,
+                         std::string("The Python model has no ") + method +
+                             "(path), so it cannot be restarted.");
+  FpeGuard no_fpe;
+  checked(PyObject_CallMethod(model, method, "s", path.c_str()),
+          std::string("calling ") + method + "('" + path + "')");
+}
+} // namespace
+
+void PythonBackend::write_restart(const std::string &path) {
+  EMULATOR_INFER_REQUIRE(impl_, "The Python backend was finalized.");
+  call_restart_method(impl_->model.get(), "write_restart", path);
+}
+
+void PythonBackend::read_restart(const std::string &path) {
+  EMULATOR_INFER_REQUIRE(impl_, "The Python backend was finalized.");
+  call_restart_method(impl_->model.get(), "read_restart", path);
+}
+
 void PythonBackend::finalize() {
   if (!impl_) {
     return;

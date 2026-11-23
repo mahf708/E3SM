@@ -54,6 +54,10 @@ public:
   void run(const ProcessRunOpts opts);
   void finalize();
 
+  /// Save / restore the model's state through its backend, for exact restarts
+  void write_restart(const std::string& path);
+  void read_restart(const std::string& path);
+
   // Accessors
   std::string_view name() const { return name_; }
   MPI_Comm comm() const { return grid_.comm; }

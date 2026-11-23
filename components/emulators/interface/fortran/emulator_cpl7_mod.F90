@@ -9,6 +9,7 @@ module emulator_cpl7_mod
 
    public :: emulator_cpl7_type
    public :: emulator_cpl7_init, emulator_cpl7_step, emulator_cpl7_final
+   public :: emulator_cpl7_write_restart, emulator_cpl7_read_restart
 
    integer, parameter :: errlen = 4096
 
@@ -36,6 +37,22 @@ module emulator_cpl7_mod
          integer(c_int), value :: ymd, tod, elen
          character(kind=c_char), intent(out) :: errmsg(*)
       end function c_run
+
+      integer(c_int) function c_restart(handle, path, errmsg, elen) bind(C, name="emulator_cpl7_write_restart")
+         import :: c_int, c_char, c_ptr
+         type(c_ptr), value :: handle
+         character(kind=c_char), intent(in) :: path(*)
+         integer(c_int), value :: elen
+         character(kind=c_char), intent(out) :: errmsg(*)
+      end function c_restart
+
+      integer(c_int) function c_read_restart(handle, path, errmsg, elen) bind(C, name="emulator_cpl7_read_restart")
+         import :: c_int, c_char, c_ptr
+         type(c_ptr), value :: handle
+         character(kind=c_char), intent(in) :: path(*)
+         integer(c_int), value :: elen
+         character(kind=c_char), intent(out) :: errmsg(*)
+      end function c_read_restart
 
       subroutine c_summary(handle, out, len) bind(C, name="emulator_cpl7_summary")
          import :: c_int, c_char, c_ptr
@@ -99,6 +116,30 @@ contains
       errmsg = ''
       if (rc /= 0) errmsg = fstr(cerr)
    end subroutine emulator_cpl7_step
+
+   !> Saves the emulator's state, for an exact restart.
+   subroutine emulator_cpl7_write_restart(emu, path, errmsg, rc)
+      type(emulator_cpl7_type), intent(inout) :: emu
+      character(len=*), intent(in) :: path
+      character(len=*), intent(out) :: errmsg
+      integer, intent(out) :: rc
+      character(kind=c_char) :: cerr(errlen)
+      rc = c_restart(emu%handle, cstr(path), cerr, int(errlen, c_int))
+      errmsg = ''
+      if (rc /= 0) errmsg = fstr(cerr)
+   end subroutine emulator_cpl7_write_restart
+
+   !> Restores what emulator_cpl7_write_restart saved.
+   subroutine emulator_cpl7_read_restart(emu, path, errmsg, rc)
+      type(emulator_cpl7_type), intent(inout) :: emu
+      character(len=*), intent(in) :: path
+      character(len=*), intent(out) :: errmsg
+      integer, intent(out) :: rc
+      character(kind=c_char) :: cerr(errlen)
+      rc = c_read_restart(emu%handle, cstr(path), cerr, int(errlen, c_int))
+      errmsg = ''
+      if (rc /= 0) errmsg = fstr(cerr)
+   end subroutine emulator_cpl7_read_restart
 
    subroutine emulator_cpl7_final(emu)
       type(emulator_cpl7_type), intent(inout) :: emu

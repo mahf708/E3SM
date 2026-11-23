@@ -70,6 +70,28 @@ program test_cpl7_cap
    call check(rc /= 0 .and. index(msg, "'Sf_lfrc' is not in the coupler's imports") > 0 &
       .and. index(msg, 'Sf_lfrac') > 0, 'bad name refused with near misses: '//trim(msg))
 
+   ! Restart: three steps, save, a new emulator restores, the fourth step continues the count
+   call emulator_cpl7_init(emu, MPI_COMM_WORLD, trim(dir)//'/cpl7_fixture_restart.yaml', &
+      trim(dir)//'/cpl7_fixture_restart_plan.yaml', gids, gsize, 1800, x2c_fields, x2c, c2x_fields, c2x, &
+      summary, msg, rc)
+   call check(rc == 0, 'restart init: '//trim(msg))
+   do p = 1, 3
+      call emulator_cpl7_step(emu, 19950101, 1800 * p, msg, rc)
+   end do
+   call emulator_cpl7_write_restart(emu, 'test_cpl7_cap.r.txt', msg, rc)
+   call check(rc == 0, 'write_restart: '//trim(msg))
+   call emulator_cpl7_final(emu)
+   call emulator_cpl7_init(emu, MPI_COMM_WORLD, trim(dir)//'/cpl7_fixture_restart.yaml', &
+      trim(dir)//'/cpl7_fixture_restart_plan.yaml', gids, gsize, 1800, x2c_fields, x2c, c2x_fields, c2x, &
+      summary, msg, rc)
+   call emulator_cpl7_read_restart(emu, 'test_cpl7_cap.r.txt', msg, rc)
+   call check(rc == 0, 'read_restart: '//trim(msg))
+   call emulator_cpl7_step(emu, 19950101, 7200, msg, rc)
+   call check(all(c2x(1, :) == 4.0d0), 'the restored model continues its count')
+   call emulator_cpl7_read_restart(emu, 'no_such_restart.txt', msg, rc)
+   call check(rc /= 0 .and. index(msg, 'no_such_restart.txt') > 0, 'a missing restart is reported: '//trim(msg))
+   call emulator_cpl7_final(emu)
+
    call MPI_Allreduce(MPI_IN_PLACE, failures, 1, MPI_INTEGER, MPI_SUM, MPI_COMM_WORLD, ierr)
    if (rank == 0) write(*,'(a,i0,a,i0,a)') 'test_cpl7_cap: ', failures, ' failures on ', nranks, ' ranks'
    call MPI_Finalize(ierr)

@@ -65,3 +65,12 @@ class Clocked:
 
     def infer(self, inputs, outputs):
         outputs["time"][:] = [self.time[0], self.time[1], self.calls]
+
+    def write_restart(self, path):
+        with open(path, "w") as f:
+            f.write(f"{self.time[0]} {self.time[1]} {self.calls}")
+
+    def read_restart(self, path):
+        with open(path) as f:
+            ymd, tod, calls = (int(x) for x in f.read().split())
+        self.time, self.calls = (ymd, tod), calls

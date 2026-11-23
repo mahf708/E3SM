@@ -78,6 +78,19 @@ public:
   }
 
   /**
+   * @brief Save everything the model needs to continue exactly as if it had
+   *        not stopped (state, counters, random number generators).
+   *
+   * The default does nothing: a backend whose model has no state between
+   * calls (LibTorch modules, the stub) restarts from nothing.
+   * @param path file to write; the backend chooses the format
+   */
+  virtual void write_restart(const std::string &path) { (void)path; }
+
+  /// @brief Restore what write_restart saved.
+  virtual void read_restart(const std::string &path) { (void)path; }
+
+  /**
    * @brief Release resources and finalize the backend.
    */
   virtual void finalize() = 0;

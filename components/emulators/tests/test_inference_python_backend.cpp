@@ -86,6 +86,38 @@ TEST_CASE("PythonBackend passes the model time to models that want it",
     backend->finalize();
   }
 
+  SECTION("a model's state survives write_restart / read_restart") {
+    auto config = fixture();
+    config.set("python_factory", "create_clocked");
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "clocked_restart.txt").string();
+    std::vector<double> time(3, -1.0);
+    TensorMap inputs;
+    TensorMap outputs;
+    outputs.wrap("time", time.data(), {3});
+    {
+      auto backend = create(config);
+      backend->set_time(19950101, 1800);
+      backend->set_time(19950101, 3600);
+      backend->write_restart(path);
+      backend->finalize();
+    }
+    auto restarted = create(config);
+    restarted->read_restart(path);
+    REQUIRE(restarted->infer(inputs, outputs));
+    REQUIRE(time == std::vector<double>{19950101, 3600, 2});
+    restarted->finalize();
+  }
+
+  SECTION("a model without restart methods cannot be restarted") {
+    auto backend = create(fixture());
+    REQUIRE_THROWS_WITH(backend->write_restart("unused"),
+                        Catch::Contains("no write_restart"));
+    REQUIRE_THROWS_WITH(backend->read_restart("unused"),
+                        Catch::Contains("no read_restart"));
+    backend->finalize();
+  }
+
   SECTION("a model without set_time is left alone") {
     auto backend = create(fixture());
     REQUIRE_NOTHROW(backend->set_time(19950101, 0));

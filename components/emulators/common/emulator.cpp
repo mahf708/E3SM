@@ -299,6 +299,24 @@ void Emulator::run(const ProcessRunOpts opts) {
   m_step_count++;
 }
 
+void Emulator::write_restart(const std::string& path) {
+  try {
+    backend_->write_restart(path);
+  } catch (const std::exception& e) {
+    throw std::runtime_error("Emulator '" + name_ + "': writing restart " +
+                             path + " failed: " + e.what());
+  }
+}
+
+void Emulator::read_restart(const std::string& path) {
+  try {
+    backend_->read_restart(path);
+  } catch (const std::exception& e) {
+    throw std::runtime_error("Emulator '" + name_ + "': reading restart " +
+                             path + " failed: " + e.what());
+  }
+}
+
 void Emulator::finalize() {
   if (!m_initialized) {
     return; // Already finalized
