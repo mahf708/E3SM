@@ -1,0 +1,81 @@
+<?xml version="1.0"?>
+
+<definitions_variables>
+
+  <entry id="COMP_ATM">
+    <type>char</type>
+    <valid_values>emulatoratm</valid_values>
+    <default_value>emulatoratm</default_value>
+    <group>case_comp</group>
+    <file>env_case.xml</file>
+    <desc>Name of atmospheric component</desc>
+  </entry>
+
+  <entry id="EMULATOR_PYTHON_VENV">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace/.venv</default_value>
+    <group>build_component_emulatoratm</group>
+    <file>env_build.xml</file>
+    <desc>Virtual environment the emulators' Python models run in. The embedded
+      interpreter is built against its Python, and its site-packages are on the
+      model's path. (Development default: the fme environment on Perlmutter.)</desc>
+  </entry>
+
+  <entry id="EMULATOR_PYTHON_PATH">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace:/pscratch/sd/m/mahf708/s2d-revive/tools/overlay</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Colon-separated directories with the model's own Python packages
+      (e.g. an fme source tree), ahead of the virtual environment's.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_CHECKPOINT">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace/configs/experiments/2026-10-30-e3sm-hist-v2026.10.0/runs/atm-S-blend-full-pc2/training_checkpoints/ema_ckpt_0027.tar</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>fme training checkpoint of the atmosphere (ACE). Default: P1 (ACE-WS20, epoch 27).</desc>
+  </entry>
+
+  <entry id="EMULATORATM_IC_FILE">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.eam.h0.{year}-{month}.nc</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>File with the atmosphere's initial condition at RUN_STARTDATE/START_TOD
+      on its grid (an eam.h0 file of the training stream). {year} and {month}
+      are replaced by the start date's.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_CO2_FILE">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/emu-atmlnd-data/co2vmr_v3.LR.historical_0101.nc</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>co2vmr(time), mol/mol: the atmosphere's CO2 input, also exported to the
+      land as Sa_co2diag/Sa_co2prog.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_DEVICE">
+    <type>char</type>
+    <valid_values>,cuda,cpu</valid_values>
+    <default_value></default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Inference device; empty picks cuda when the root rank has a GPU.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_SEED">
+    <type>integer</type>
+    <default_value>0</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Seed of the atmosphere's noise (it is a stochastic model).</desc>
+  </entry>
+
+  <description>
+    <desc compset="_EMULATORATM">EMULATORATM: machine-learned atmosphere (fme/ACE) through the emulator coupling API</desc>
+  </description>
+
+</definitions_variables>

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+
+"""Write atm_in, emulator_config.yaml and coupling_plan.yaml for EMULATORATM.
+
+The emulator's fields are CPL7's own x2a/a2x names, so the generated config
+binds directly to the coupler; see components/emulators/python/tools/make_ace_configs.py.
+"""
+
+import os
+import subprocess
+import sys
+
+_CIMEROOT = os.environ.get("CIMEROOT")
+if _CIMEROOT is None:
+    raise SystemExit("ERROR: CIMEROOT not defined.")
+sys.path.append(os.path.join(_CIMEROOT, "scripts", "Tools"))
+
+from standard_script_setup import *  # noqa: F401,F403,E402
+from CIME.buildnml import parse_input  # noqa: E402
+from CIME.case import Case  # noqa: E402
+from CIME.utils import expect, safe_copy  # noqa: E402
+
+
+def _python_info(python):
+    out = subprocess.check_output(
+        [python, "-I", "-c", "import site, sys; print(sys.base_prefix); print(':'.join(site.getsitepackages()))"],
+        text=True).splitlines()
+    return out[0], out[1]
+
+
+def buildnml(case, caseroot, compname):
+    expect(compname == "emulatoratm", f"expected emulatoratm, got {compname}")
+    srcroot = case.get_value("SRCROOT")
+    rundir = case.get_value("RUNDIR")
+    venv = case.get_value("EMULATOR_PYTHON_VENV")
+    python = os.path.join(venv, "bin", "python")
+    expect(os.path.isfile(python), f"EMULATOR_PYTHON_VENV={venv} has no bin/python")
+    home, site_packages = _python_info(python)
+
+    ymd = case.get_value("RUN_STARTDATE")  # yyyy-mm-dd
+    tod = int(case.get_value("START_TOD"))
+    start = f"{ymd}T{tod // 3600:02d}:{tod % 3600 // 60:02d}:{tod % 60:02d}"
+    year, month = ymd.split("-")[:2]
+    ic = case.get_value("EMULATORATM_IC_FILE").replace("{year}", year).replace("{month}", month)
+    expect(os.path.isfile(ic), f"EMULATORATM_IC_FILE {ic} does not exist")
+    coupling_dt = 86400 // int(case.get_value("ATM_NCPL"))
+
+    outdir = os.path.join(rundir, "emulators", "atm")
+    tool = os.path.join(srcroot, "components", "emulators", "python", "tools", "make_ace_configs.py")
+    cmd = [python, tool, outdir,
+           "--checkpoint", case.get_value("EMULATORATM_CHECKPOINT"),
+           "--initial-condition", ic,
+           "--start", start,
+           "--co2-file", case.get_value("EMULATORATM_CO2_FILE"),
+           "--python-path", ":".join(p for p in (case.get_value("EMULATOR_PYTHON_PATH"), site_packages) if p),
+           "--python-home", home,
+           "--seed", str(case.get_value("EMULATORATM_SEED")),
+           "--coupling-dt", str(coupling_dt)]
+    device = case.get_value("EMULATORATM_DEVICE")
+    if device:
+        cmd += ["--device", device]
+    subprocess.check_call(cmd, cwd=caseroot)
+
+    domain = os.path.join(case.get_value("ATM_DOMAIN_PATH"), case.get_value("ATM_DOMAIN_FILE"))
+    nml = os.path.join(rundir, "atm_in")
+    with open(nml, "w") as f:
+        f.write("&emulator_inparm\n")
+        f.write(f"  emulator_config = '{outdir}/emulator_config.yaml'\n")
+        f.write(f"  coupling_plan   = '{outdir}/coupling_plan.yaml'\n")
+        f.write(f"  domain_file     = '{domain}'\n")
+        f.write("/\n")
+    docs = os.path.join(caseroot, "CaseDocs")
+    os.makedirs(docs, exist_ok=True)
+    for path in (nml, os.path.join(outdir, "emulator_config.yaml"), os.path.join(outdir, "coupling_plan.yaml")):
+        safe_copy(path, os.path.join(docs, os.path.basename(path) if path == nml else
+                                     "emulatoratm_" + os.path.basename(path)))
+
+
+def _main_func():
+    caseroot = parse_input(sys.argv)
+    with Case(caseroot) as case:
+        buildnml(case, caseroot, "emulatoratm")
+
+
+if __name__ == "__main__":
+    _main_func()

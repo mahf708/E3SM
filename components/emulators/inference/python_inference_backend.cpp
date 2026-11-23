@@ -10,6 +10,7 @@
 // Python.h must come before any standard header
 #include <Python.h>
 
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <vector>
@@ -218,6 +219,13 @@ PythonBackend::PythonBackend(const InferenceConfig &config)
                          "The Python backend needs the python_module option.");
 
   if (Py_IsInitialized() == 0) {
+    // A relocatable interpreter (uv, conda) cannot find its standard library
+    // when embedded unless told where it lives. The option saves every host
+    // job from having to export PYTHONHOME.
+    const std::string home = config.get("python_home");
+    if (!home.empty()) {
+      setenv("PYTHONHOME", home.c_str(), 1);
+    }
     // 0: leave signal handling to the host model
     Py_InitializeEx(0);
   }

@@ -238,6 +238,7 @@ inputs are read-only, and the model must write its results in place.
 | `python_module` | Required | Module to import. |
 | `python_factory` | `create_emulator` | Factory function in the module. |
 | `python_path` | Empty | Colon-separated directories to prepend to `sys.path`. |
+| `python_home` | Empty | The interpreter's base prefix (`sys.base_prefix`), set as `PYTHONHOME` before an embedded interpreter starts. Needed for relocatable interpreters such as uv's. |
 
 numpy is needed at run time, but not to build. If the process already runs an interpreter, it is shared.
 

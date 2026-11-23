@@ -1,16 +1,6 @@
 if(EMULATOR_ENABLE_TESTS)
   add_subdirectory(tests)
 endif()
-# NOTE: for now, we assume an atmosphere emulator. Let's find a better place for this.
-set(COMPONENT atm)
-set(EMULATOR_NAME ace2)
-
-configure_file(
-  ${CMAKE_CURRENT_SOURCE_DIR}/fortran/emu_comp_mct.F90.in
-  ${CMAKE_CURRENT_BINARY_DIR}/${COMPONENT}_comp_mct.F90
-  @ONLY
-)
-
 set(CPL7_INTERFACE_CXX_SOURCES
   cpl7_component.cpp
   cpl7_harness_c_api.cpp
@@ -38,5 +28,47 @@ target_include_directories(emulator_interface PUBLIC
 target_link_libraries(emulator_interface PUBLIC E3SM::coupler_api emulator_common)
 
 # Runs one emulator through the Harness with CPL7-style buffers, outside E3SM
-add_executable(emulator_offline_driver tools/emulator_offline_driver.cpp)
-target_link_libraries(emulator_offline_driver PRIVATE emulator_interface)
+if(STANDALONE_MODE)
+  add_executable(emulator_offline_driver tools/emulator_offline_driver.cpp)
+  target_link_libraries(emulator_offline_driver PRIVATE emulator_interface)
+endif()
+
+# ------------------------------------------------------------------------------
+# CPL7 caps for emulated components
+#
+# emulator_cpl7_cap(<comp>) writes <comp>_comp_mct.F90 from
+# fortran/emu_comp_mct.F90.in for a component class (atm, lnd, ocn, ice, rof,
+# glc, wav) and builds it into the library emulator<comp>, which E3SM links in
+# place of that class's model. Inside E3SM a cap is built for each emulated
+# component the case selects; standalone builds compile the atm cap only when
+# the driver's modules are available, which they are not, so they skip it.
+# ------------------------------------------------------------------------------
+function(emulator_cpl7_cap comp)
+  set(COMP ${comp})
+  string(SUBSTRING ${comp} 0 1 C)
+  if(comp STREQUAL "atm")
+    set(IF_ATM "")
+  else()
+    set(IF_ATM "!")
+  endif()
+  set(cap ${CMAKE_CURRENT_BINARY_DIR}/${comp}_comp_mct.F90)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/fortran/emu_comp_mct.F90.in ${cap} @ONLY)
+  add_library(emulator${comp} ${cap})
+  set_target_properties(emulator${comp} PROPERTIES
+    Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules_${comp})
+  target_include_directories(emulator${comp} PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/modules_${comp})
+  target_link_libraries(emulator${comp} PUBLIC emulator_interface)
+  # The cap uses the driver's and share's modules (esmf, mct_mod, seq_*,
+  # shr_*), which E3SM installs where INCLDIR (common_setup.cmake) points
+  if(DEFINED INCLDIR)
+    target_include_directories(emulator${comp} PRIVATE ${INCLDIR})
+  endif()
+endfunction()
+
+if(NOT STANDALONE_MODE)
+  foreach(_comp IN LISTS COMP_NAMES)
+    if(_comp MATCHES "^emulator(atm|lnd|ocn|ice|rof|glc|wav)$")
+      emulator_cpl7_cap(${CMAKE_MATCH_1})
+    endif()
+  endforeach()
+endif()

@@ -5,7 +5,8 @@ attribute vectors by name and no mapping is configured anywhere else.
 
 Usage:
   python make_ace_configs.py OUTDIR --checkpoint CKPT --initial-condition H0 --start ISO --co2-file NC
-                             [--python-path DIRS] [--device cuda] [--seed 0] [--coupling-dt 1800] [--name atm]
+                             [--python-path DIRS] [--python-home DIR] [--device cuda] [--seed 0]
+                             [--coupling-dt 1800] [--name atm] [--diagnostics NAME ...]
 """
 
 import argparse
@@ -29,6 +30,7 @@ def main(argv=None):
     p.add_argument("--start", required=True)
     p.add_argument("--co2-file", required=True)
     p.add_argument("--python-path", default="", help="colon-separated; e3sm_fme's parent is prepended")
+    p.add_argument("--python-home", default="", help="the interpreter's sys.base_prefix, for embedding")
     p.add_argument("--device", default="")
     p.add_argument("--seed", default="0")
     p.add_argument("--coupling-dt", default="1800")
@@ -53,6 +55,8 @@ def main(argv=None):
     }
     if a.device:
         options["device"] = a.device
+    if a.python_home:
+        options["python_home"] = a.python_home
     atm = EmulatorConfig(name=a.name, model=Model(backend="python", path=a.checkpoint, options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
     cpl7 = EmulatorConfig(name="cpl7", model=Model(backend="stub"), dimensions=column,
