@@ -3,3 +3,6 @@ build-demo/
 demo_data/
 compile_commands.json
 .venv/
+build-*/
+*.local.md
+__pycache__/
