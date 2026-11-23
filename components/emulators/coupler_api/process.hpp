@@ -22,6 +22,11 @@ struct FieldBinding {
 struct ProcessRunOpts {
   float dt;
   int coupling_interval = 1;
+  /// Model time at the start of the interval the process integrates, as the
+  /// driver reports it (yyyymmdd, seconds of the day). 0 when the host has no
+  /// clock; models that need the time then count calls themselves.
+  int ymd = 0;
+  int tod = 0;
 };
 
 template <typename T>

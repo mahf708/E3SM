@@ -82,7 +82,7 @@ void Harness::add_process(ProcessDescriptor desc) {
       ProcessState{.run_opts = desc.run_opts};
 }
 
-bool Harness::run_process(std::string_view name) {
+bool Harness::run_process(std::string_view name, int ymd, int tod) {
   if (!initialized_) {
     throw std::runtime_error("Harness: cannot run process '" +
                              std::string(name) + "' before initialize()");
@@ -105,7 +105,10 @@ bool Harness::run_process(std::string_view name) {
     return false;
   }
   state.calls_since_run = 0;
-  driver_.run_component(name, state.run_opts);
+  ProcessRunOpts opts = state.run_opts;
+  opts.ymd = ymd;
+  opts.tod = tod;
+  driver_.run_component(name, opts);
   return true;
 }
 

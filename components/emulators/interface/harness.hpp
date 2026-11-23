@@ -74,8 +74,9 @@ public:
   }
   /// Call once per base step. A process with a coupling_interval of N imports,
   /// runs, and exports on every Nth call.
+  /// @param ymd, tod model time at the start of this base step (0: no clock)
   /// @return whether the process ran
-  bool run_process(std::string_view name);
+  bool run_process(std::string_view name, int ymd = 0, int tod = 0);
   void add_process(ProcessDescriptor desc);
   void import_to_external(std::string_view name);
   void export_from_external(std::string_view name);

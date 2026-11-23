@@ -285,6 +285,9 @@ void Emulator::run(const ProcessRunOpts opts) {
     }
   }
   try {
+    if (opts.ymd > 0) {
+      backend_->set_time(opts.ymd, opts.tod);
+    }
     if (!backend_->infer(inputs, outputs)) {
       throw std::runtime_error("the backend reported a failure");
     }

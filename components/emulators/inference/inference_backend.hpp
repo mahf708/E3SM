@@ -65,6 +65,19 @@ public:
   bool infer(const double *inputs, double *outputs, int batch_size = 1);
 
   /**
+   * @brief Tell the model the time at the start of the next inference.
+   *
+   * Called before infer() when the host has a clock. The default does
+   * nothing: most models are time-independent.
+   * @param ymd date as yyyymmdd
+   * @param tod seconds since 00Z
+   */
+  virtual void set_time(int ymd, int tod) {
+    (void)ymd;
+    (void)tod;
+  }
+
+  /**
    * @brief Release resources and finalize the backend.
    */
   virtual void finalize() = 0;

@@ -58,6 +58,9 @@ public:
   /// @copydoc InferenceBackend::infer
   bool infer(const TensorMap &inputs, TensorMap &outputs) override;
 
+  /// Calls the model's set_time(ymd, tod) if it defines one.
+  void set_time(int ymd, int tod) override;
+
   /// @copydoc InferenceBackend::finalize
   void finalize() override;
 

@@ -275,6 +275,17 @@ bool PythonBackend::infer(const TensorMap &inputs, TensorMap &outputs) {
   return true;
 }
 
+void PythonBackend::set_time(int ymd, int tod) {
+  EMULATOR_INFER_REQUIRE(impl_, "The Python backend was finalized.");
+  GilGuard gil;
+  if (PyObject_HasAttrString(impl_->model.get(), "set_time") == 0) {
+    return;
+  }
+  FpeGuard no_fpe;
+  checked(PyObject_CallMethod(impl_->model.get(), "set_time", "ii", ymd, tod),
+          "calling set_time(ymd, tod)");
+}
+
 void PythonBackend::finalize() {
   if (!impl_) {
     return;

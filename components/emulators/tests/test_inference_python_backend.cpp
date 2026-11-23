@@ -65,6 +65,34 @@ TEST_CASE("PythonBackend runs a Python model in place", "[python]") {
   backend->finalize();
 }
 
+TEST_CASE("PythonBackend passes the model time to models that want it",
+          "[python]") {
+  SECTION("a model with set_time receives it before infer") {
+    auto config = fixture();
+    config.set("python_factory", "create_clocked");
+    auto backend = create(config);
+    std::vector<double> time(3, -1.0);
+    TensorMap inputs;
+    TensorMap outputs;
+    outputs.wrap("time", time.data(), {3});
+
+    backend->set_time(19950101, 1800);
+    REQUIRE(backend->infer(inputs, outputs));
+    REQUIRE(time == std::vector<double>{19950101, 1800, 1});
+
+    backend->set_time(19950101, 3600);
+    REQUIRE(backend->infer(inputs, outputs));
+    REQUIRE(time == std::vector<double>{19950101, 3600, 2});
+    backend->finalize();
+  }
+
+  SECTION("a model without set_time is left alone") {
+    auto backend = create(fixture());
+    REQUIRE_NOTHROW(backend->set_time(19950101, 0));
+    backend->finalize();
+  }
+}
+
 #ifdef EMULATOR_TEST_HAVE_TORCH
 TEST_CASE("PythonBackend runs a torch.nn module", "[python][torch]") {
   // fixtures/python_torch_fixture.py: y = ReLU(W x + b), on a GPU if present
