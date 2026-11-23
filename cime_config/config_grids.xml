@@ -3103,6 +3103,18 @@
       <mask>EC30to60E2r2</mask>
     </model_grid>
 
+    <!-- The 180x360 Gaussian grid of the fme/ACE atmosphere emulator (its
+         training data's grid), over E3SMv3's land and ocean grids. -->
+    <model_grid alias="gauss180x360_r05_IcoswISC30E3r5">
+      <grid name="atm">gauss180x360</grid>
+      <grid name="lnd">r05</grid>
+      <grid name="ocnice">IcoswISC30E3r5</grid>
+      <grid name="rof">r05</grid>
+      <grid name="glc">null</grid>
+      <grid name="wav">null</grid>
+      <mask>IcoswISC30E3r5</mask>
+    </model_grid>
+
     <model_grid alias="ne30pg2_r05_IcoswISC30E3r5">
       <grid name="atm">ne30np4.pg2</grid>
       <grid name="lnd">r05</grid>
@@ -4116,6 +4128,16 @@
       <desc>rx1 is 1 degree river routing grid (only valid for DROF):</desc>
     </domain>
 
+    <domain name="gauss180x360">
+      <nx>360</nx>
+      <ny>180</ny>
+      <!-- Development copies, not yet in inputdata. Cell centres at the
+           Legendre-Gauss latitudes (south first) and 0.5E, 1.5E, ...: where
+           ACE's data are. -->
+      <file grid="atm" mask="IcoswISC30E3r5">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/share/domains/domain.lnd.gauss180x360_IcoswISC30E3r5.20261123.nc</file>
+      <desc>gauss180x360 is the 180x360 Gaussian grid of the fme/ACE atmosphere emulators</desc>
+    </domain>
+
     <domain name="r05">
       <nx>720</nx>
       <ny>360</ny>
@@ -4835,6 +4857,14 @@
       <map name="OCN2ATM_SMAPNAME">cpl/gridmaps/ECwISC30to60E2r1/map_ECwISC30to60E2r1-nomask_to_ne30pg2_mono.201006.nc</map>
     </gridmap>
 
+    <gridmap atm_grid="gauss180x360" ocn_grid="IcoswISC30E3r5">
+      <map name="ATM2OCN_FMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_IcoswISC30E3r5_traave.20261123.nc</map>
+      <map name="ATM2OCN_VMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_IcoswISC30E3r5_trbilin.20261123.nc</map>
+      <map name="ATM2OCN_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_IcoswISC30E3r5-nomask_trbilin.20261123.nc</map>
+      <map name="OCN2ATM_FMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_IcoswISC30E3r5_to_gauss180x360_traave.20261123.nc</map>
+      <map name="OCN2ATM_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_IcoswISC30E3r5_to_gauss180x360_traave.20261123.nc</map>
+    </gridmap>
+
     <gridmap atm_grid="ne30np4.pg2" ocn_grid="IcoswISC30E3r5">
       <map name="ATM2OCN_FMAPNAME">cpl/gridmaps/ne30pg2/map_ne30pg2_to_IcoswISC30E3r5_traave.20231121.nc</map>
       <map name="ATM2OCN_VMAPNAME">cpl/gridmaps/ne30pg2/map_ne30pg2_to_IcoswISC30E3r5_trbilin.20231121.nc</map>
@@ -4973,6 +5003,18 @@
       <map name="ATM2LND_SMAPNAME">cpl/gridmaps/ne30pg2/map_ne30pg2_to_0.9x1.25_aave.231107.nc</map>
       <map name="LND2ATM_FMAPNAME">cpl/gridmaps/0.9x1.25/map_0.9x1.25_to_ne30pg2_aave.231107.nc</map>
       <map name="LND2ATM_SMAPNAME">cpl/gridmaps/0.9x1.25/map_0.9x1.25_to_ne30pg2_aave.231107.nc</map>
+    </gridmap>
+
+    <gridmap atm_grid="gauss180x360" lnd_grid="r05">
+      <map name="ATM2LND_FMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20261123.nc</map>
+      <map name="ATM2LND_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_trbilin.20261123.nc</map>
+      <map name="LND2ATM_FMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_r05_to_gauss180x360_traave.20261123.nc</map>
+      <map name="LND2ATM_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_r05_to_gauss180x360_traave.20261123.nc</map>
+    </gridmap>
+
+    <gridmap atm_grid="gauss180x360" rof_grid="r05">
+      <map name="ATM2ROF_FMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_traave.20261123.nc</map>
+      <map name="ATM2ROF_SMAPNAME">/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata/cpl/gridmaps/gauss180x360/map_gauss180x360_to_r05_trbilin.20261123.nc</map>
     </gridmap>
 
     <gridmap atm_grid="ne30np4.pg2" lnd_grid="r05">
