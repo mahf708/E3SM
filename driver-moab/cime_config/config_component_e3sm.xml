@@ -312,6 +312,27 @@
     </desc>
   </entry>
 
+  <!-- Emulated components (components/emulators): the Python environment
+       their models run in, shared by every emulated component of a case. -->
+  <entry id="EMULATOR_PYTHON_VENV">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace/.venv</default_value>
+    <group>build_def</group>
+    <file>env_build.xml</file>
+    <desc>Virtual environment the emulators' Python models run in. The embedded
+      interpreter is built against its Python, and its site-packages are on the
+      model's path. (Development default: the fme environment on Perlmutter.)</desc>
+  </entry>
+
+  <entry id="EMULATOR_PYTHON_PATH">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace:/pscratch/sd/m/mahf708/s2d-revive/tools/overlay</default_value>
+    <group>run_component_cpl</group>
+    <file>env_run.xml</file>
+    <desc>Colon-separated directories with the model's own Python packages
+      (e.g. an fme source tree), ahead of the virtual environment's.</desc>
+  </entry>
+
   <entry id="CCSM_BGC">
     <type>char</type>
     <valid_values>none,CO2A,CO2A_OI,CO2B,CO2C,CO2C_OI,CO2_DMSA</valid_values>

@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+
+"""Write ocn_in, emulator_config.yaml and coupling_plan.yaml for EMULATOROCN."""
+
+import os
+import subprocess
+import sys
+
+_CIMEROOT = os.environ.get("CIMEROOT")
+if _CIMEROOT is None:
+    raise SystemExit("ERROR: CIMEROOT not defined.")
+sys.path.append(os.path.join(_CIMEROOT, "scripts", "Tools"))
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cime_config"))
+
+from standard_script_setup import *  # noqa: F401,F403,E402
+from CIME.buildnml import parse_input  # noqa: E402
+from CIME.case import Case  # noqa: E402
+from CIME.utils import expect  # noqa: E402
+from emulator_nml import python_info, write_input_file  # noqa: E402
+
+
+def buildnml(case, caseroot, compname):
+    expect(compname == "emulatorocn", f"expected emulatorocn, got {compname}")
+    srcroot = case.get_value("SRCROOT")
+    venv = case.get_value("EMULATOR_PYTHON_VENV")
+    python = os.path.join(venv, "bin", "python")
+    expect(os.path.isfile(python), f"EMULATOR_PYTHON_VENV={venv} has no bin/python")
+    home, site_packages = python_info(python)
+    ymd = case.get_value("RUN_STARTDATE")
+    tod = int(case.get_value("START_TOD"))
+    start = f"{ymd}T{tod // 3600:02d}:{tod % 3600 // 60:02d}:{tod % 60:02d}"
+    year, month = ymd.split("-")[:2]
+
+    def dated(s):
+        return s.replace("{year}", year).replace("{month}", month)
+
+    ic = dated(case.get_value("EMULATOROCN_IC_FILES"))
+    for f in ic.split(","):
+        expect(os.path.isfile(f), f"EMULATOROCN_IC_FILES: {f} does not exist")
+    static = dated(case.get_value("EMULATOROCN_STATIC_FILE"))
+    expect(os.path.isfile(static), f"EMULATOROCN_STATIC_FILE {static} does not exist")
+    outdir = os.path.join(case.get_value("RUNDIR"), "emulators", "ocn")
+    tool = os.path.join(srcroot, "components", "emulators", "python", "tools", "make_samudra_configs.py")
+    cmd = [python, tool, outdir, "--checkpoint", case.get_value("EMULATOROCN_CHECKPOINT"),
+           "--initial-condition", ic, "--static-file", static, "--start", start,
+           "--python-path", ":".join(p for p in (case.get_value("EMULATOR_PYTHON_PATH"), site_packages) if p),
+           "--python-home", home, "--seed", str(case.get_value("EMULATOROCN_SEED")),
+           "--coupling-dt", str(86400 // int(case.get_value("OCN_NCPL")))]
+    device = case.get_value("EMULATOROCN_DEVICE")
+    if device:
+        cmd += ["--device", device]
+    subprocess.check_call(cmd, cwd=caseroot)
+    domain = os.path.join(case.get_value("OCN_DOMAIN_PATH"), case.get_value("OCN_DOMAIN_FILE"))
+    write_input_file(case, caseroot, "ocn", outdir, domain)
+
+
+def _main_func():
+    caseroot = parse_input(sys.argv)
+    with Case(caseroot) as case:
+        buildnml(case, caseroot, "emulatorocn")
+
+
+if __name__ == "__main__":
+    _main_func()

@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+
+<definitions_variables>
+
+  <entry id="COMP_OCN">
+    <type>char</type>
+    <valid_values>emulatorocn</valid_values>
+    <default_value>emulatorocn</default_value>
+    <group>case_comp</group>
+    <file>env_case.xml</file>
+    <desc>Name of ocean component</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_CHECKPOINT">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace/configs/experiments/2026-10-30-e3sm-hist-v2026.10.0/runs/ocn-L-noflus-noshf-fsds-ohc-exp250-stoch-l50/training_checkpoints/ema_ckpt_0050.tar</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>fme training checkpoint of the ocean (Samudra). Default: the stochastic ocean paired with ACE P1.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_IC_FILES">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDepthCoarsening5D.{year}-{month}.remapped.nc,/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDerivedFields5D.{year}-{month}.remapped.nc,/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.mpassi.hist.am.fmeSeaiceDerivedFields5D.{year}-{month}.remapped.nc</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Comma-separated files holding the ocean's initial condition at RUN_STARTDATE (a 5-day window
+      stamp) on its grid: the training member's 5-day depth-coarsened, derived and sea-ice files.
+      {year} and {month} are replaced by the start date's.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_STATIC_FILE">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/e3sm-hist-inputs/landfrac5d/landfrac5d.{year}.nc</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>netCDF with LANDFRAC and sea_surface_fraction, the ocean's static inputs.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_DEVICE">
+    <type>char</type>
+    <valid_values>,cuda,cpu</valid_values>
+    <default_value></default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Inference device; empty picks cuda when the root rank has a GPU.</desc>
+  </entry>
+
+  <entry id="EMULATOROCN_SEED">
+    <type>integer</type>
+    <default_value>0</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Seed of the ocean's noise (it is a stochastic model).</desc>
+  </entry>
+
+  <description>
+    <desc compset="_EMULATOROCN">EMULATOROCN: machine-learned ocean and its sea ice (fme/Samudra) through the emulator coupling API</desc>
+  </description>
+
+</definitions_variables>
