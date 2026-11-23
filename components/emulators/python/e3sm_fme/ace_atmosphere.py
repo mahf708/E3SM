@@ -1,0 +1,277 @@
+"""An fme (ACE) atmosphere as a model for the emulator framework's Python backend.
+
+The backend calls ``create_emulator(config)`` once and ``infer(inputs, outputs)`` once per coupling interval, with
+numpy views keyed by coupler field name (x2a in, a2x out), each of shape ``(ncol,)`` over the global
+``gauss180x360`` grid in latitude-major order (south to north, 0.5E eastwards), the order of ACE's data.
+
+Timing (see ``docs/atm-lnd-plan.md``): ACE steps 6 h; the coupler calls every ``coupling_dt`` seconds. ``set_time``
+gives the start of the interval about to be integrated. On the call that opens a 6 h window the model takes one ACE
+step from the state at the window start, with TS and the surface fractions from the coupler, and holds the result. On
+every call it exports the state interpolated to the interval's midpoint and the window-mean fluxes, with shortwave put
+back on the diurnal cycle.
+
+Options (all strings, from ``emulator_config.yaml`` ``model.options``):
+  checkpoint          fme training checkpoint (``.tar``)
+  initial_condition   netCDF with the IC on the grid (an ``eam.h0`` file); its record at ``start`` is used
+  start               ISO time of the IC, e.g. ``1995-01-01T00:00:00`` (must be a 6 h stamp in the file)
+  co2_file            netCDF with ``co2vmr(time)`` (mol/mol); linearly interpolated
+  coupling_dt         coupler interval, s (default 1800)
+  use_ema             ``true`` (default) to use the EMA weights
+  device              ``cuda`` (default if available) or ``cpu``
+  seed                torch seed for the network's noise (default 0)
+  solar_constant      W/m2 (default 1360.57, fitted to E3SMv3's SOLIN)
+  orbit_year          year for Berger's elements if the driver gives no orbit (default 1990, E3SM's fixed year)
+"""
+
+from __future__ import annotations
+
+import datetime
+import logging
+import math
+
+import numpy as np
+
+from .insolation import Insolation, Orbit
+from .surface import A2X_FIELDS, SurfaceOptions, compute_surface_exports, surface_inputs_from_coupler
+
+LOG = logging.getLogger("e3sm_fme")
+
+NLAT, NLON = 180, 360
+ACE_DT = 21600
+SOLIN_OFFSET = 1800  # EAM's 6-hourly SOLIN is a mean of hourly radiation, half an hour late
+#: Fields the atmosphere reads from x2a.
+X2A_FIELDS = ("Sx_t", "Sf_lfrac", "Sf_ofrac", "Sf_ifrac")
+#: Fields the atmosphere writes to a2x beyond the surface physics.
+A2X_EXTRA = ("Sa_co2diag", "Sa_co2prog")
+#: Window-mean flux channels (held over the window, never interpolated: interpolating them cost -42 W/m2).
+FLUX_NAMES = ("FLDS", "FSDS", "FSNS", "FSUS", "surface_precipitation_rate", "frozen_precipitation_rate",
+              "LHFLX", "SHFLX", "FLUS", "FLUT", "FSUTOA", "TAUX", "TAUY", "DTENDTTW")
+SURFACE_STATE = ("PS", "PHIS", "Tat2m", "Qat2m", "Uat10m", "Vat10m")
+COUPLED_INPUTS = ("TS", "LANDFRAC", "OCNFRAC", "ICEFRAC")
+
+
+def _as_bool(s: str) -> bool:
+    return str(s).strip().lower() in ("1", "true", "yes", "on")
+
+
+def ymd_tod(t: datetime.datetime) -> tuple[int, int]:
+    return t.year * 10000 + t.month * 100 + t.day, t.hour * 3600 + t.minute * 60 + t.second
+
+
+class NoLeapTime:
+    """Seconds since 0001-01-01 in the noleap calendar, and back."""
+
+    _CUM = np.cumsum([0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30])
+
+    @classmethod
+    def seconds(cls, ymd: int, tod: float) -> float:
+        y, m, d = ymd // 10000, (ymd // 100) % 100, ymd % 100
+        return ((y * 365 + cls._CUM[m - 1] + d - 1) * 86400.0) + tod
+
+    @classmethod
+    def ymd_tod(cls, seconds: float) -> tuple[int, int]:
+        days, tod = divmod(int(round(seconds)), 86400)
+        y, doy = divmod(days, 365)
+        m = int(np.searchsorted(cls._CUM, doy, side="right"))
+        return y * 10000 + m * 100 + (doy - cls._CUM[m - 1] + 1), tod
+
+
+class AceAtmosphere:
+    def __init__(self, config: dict):
+        import torch  # noqa: F401  (imported here so the module can be inspected without torch)
+
+        opts = {k: v for k, v in config.items()}
+        self.coupling_dt = float(opts.get("coupling_dt", 1800))
+        if ACE_DT % self.coupling_dt:
+            raise ValueError(f"coupling_dt {self.coupling_dt} does not divide ACE's {ACE_DT} s step")
+        self.calls_per_step = int(ACE_DT // self.coupling_dt)
+        self.device = opts.get("device") or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.seed = int(opts.get("seed", 0))
+        self._load_stepper(opts["checkpoint"], _as_bool(opts.get("use_ema", "true")))
+        start = datetime.datetime.fromisoformat(opts["start"])
+        self.start_seconds = NoLeapTime.seconds(*ymd_tod(start))
+        self._load_initial_condition(opts["initial_condition"], start)
+        self._load_co2(opts.get("co2_file"))
+        self.insolation = Insolation(Orbit.for_year(int(opts.get("orbit_year", 1990))),
+                                     self.lat2d, self.lon2d, s0=float(opts.get("solar_constant", 1360.57)))
+        self.surface_options = SurfaceOptions()
+        self.time_seconds: float | None = None
+        self.window_start: float | None = None
+        self.state_lo = None  # state at the window start (dict of numpy (nlat, nlon))
+        self.state_hi = None  # ACE's prediction at the window end
+        self.fluxes = None    # window means over the window
+        self.stepper_state = None
+        self.n_steps = 0
+        self.last_counts: dict = {}
+        torch.manual_seed(self.seed)
+
+    # ---------------------------------------------------------------- setup
+    def _load_stepper(self, path: str, use_ema: bool):
+        import torch
+        from fme.ace.stepper.single_module import StepperOverrideConfig, load_stepper
+
+        # No ocean: TS is prognostic, and the coupler's merged surface temperature replaces it each step.
+        self.stepper = load_stepper(path, StepperOverrideConfig(ocean=None), use_ema_if_available=use_ema)
+        for m in self.stepper.modules:
+            m.to(self.device).eval()
+            for p in m.parameters():
+                p.requires_grad_(False)
+        step_obj = self.stepper._step_obj
+        self.input_names = sorted(step_obj.input_names)
+        self.output_names = sorted(step_obj.output_names)
+        self.prognostic_names = sorted(step_obj.prognostic_names)
+        self.next_step_forcing_names = sorted(step_obj.next_step_forcing_names)
+        self.next_step_input_names = sorted(step_obj.next_step_input_names)
+        self.input_only_names = sorted(set(self.input_names) - set(self.output_names))
+        known = set(COUPLED_INPUTS) | {"PHIS", "SOLIN", "global_mean_co2"}
+        unknown = set(self.input_only_names) - known
+        if unknown:
+            raise ValueError(f"checkpoint needs input-only fields this bridge cannot supply: {sorted(unknown)}")
+        self._torch = torch
+
+    def _load_initial_condition(self, path: str, start: datetime.datetime):
+        import xarray as xr
+
+        ds = xr.open_dataset(path, decode_times=True, use_cftime=True)
+        stamps = [ymd_tod(datetime.datetime(t.year, t.month, t.day, t.hour, t.minute)) for t in ds.time.values]
+        want = ymd_tod(start)
+        if want not in stamps:
+            raise ValueError(f"start {start} is not a record of {path}")
+        rec = ds.isel(time=stamps.index(want))
+        if rec.sizes.get("lat") != NLAT or rec.sizes.get("lon") != NLON:
+            raise ValueError(f"{path}: expected a {NLAT}x{NLON} grid")
+        self.lat2d, self.lon2d = np.meshgrid(ds.lat.values, ds.lon.values, indexing="ij")
+        need = set(self.prognostic_names) | set(COUPLED_INPUTS) | {"PHIS"}
+        missing = sorted(n for n in need if n not in rec)
+        if missing:
+            raise ValueError(f"{path} lacks IC fields {missing}")
+        ic = {n: np.nan_to_num(rec[n].values.astype(np.float64)) for n in need}
+        self.phis = ic["PHIS"]
+        self.ic = ic
+
+    def _load_co2(self, path: str | None):
+        if not path:
+            self.co2_series = None
+            return
+        import xarray as xr
+
+        ds = xr.open_dataset(path, use_cftime=True)
+        self.co2_series = (
+            np.array([NoLeapTime.seconds(*ymd_tod(datetime.datetime(t.year, t.month, t.day, t.hour)))
+                      for t in ds.time.values]),
+            ds["co2vmr"].values.astype(np.float64),
+        )
+
+    def co2(self, seconds: float) -> float:
+        if self.co2_series is None:
+            raise ValueError("this checkpoint reads global_mean_co2 but no co2_file was given")
+        t, v = self.co2_series
+        return float(np.interp(seconds, t, v))
+
+    # ---------------------------------------------------------------- framework hooks
+    def set_time(self, ymd: int, tod: int):
+        """Start of the interval the next ``infer`` integrates."""
+        self.time_seconds = NoLeapTime.seconds(ymd, tod)
+
+    def infer(self, inputs: dict, outputs: dict):
+        if self.time_seconds is None:
+            # No clock from the host: count calls from the IC.
+            self.time_seconds = self.start_seconds
+        t = self.time_seconds
+        if self.window_start is None or t >= self.window_start + ACE_DT - 1e-6:
+            self._open_window(t, inputs)
+        self._export(t, outputs)
+        self.time_seconds = t + self.coupling_dt  # advanced again by set_time when the host has a clock
+
+    def finalize(self):
+        pass
+
+    # ---------------------------------------------------------------- stepping
+    def _grid(self, a) -> np.ndarray:
+        return np.asarray(a, dtype=np.float64).reshape(NLAT, NLON)
+
+    def _open_window(self, t: float, inputs: dict):
+        if self.window_start is None:
+            if abs(t - self.start_seconds) > 1e-6:
+                raise ValueError(f"first call at {NoLeapTime.ymd_tod(t)}, but the IC is at "
+                                 f"{NoLeapTime.ymd_tod(self.start_seconds)}")
+            state = {n: self.ic[n] for n in self.prognostic_names}
+        else:
+            if abs(t - (self.window_start + ACE_DT)) > 1e-6:
+                raise ValueError("the coupler skipped part of a 6 h window")
+            state = dict(self.state_hi)
+        coupled = surface_inputs_from_coupler({k: self._grid(inputs[k]) for k in X2A_FIELDS},
+                                              fallback_ts=state["TS"])
+        if self.window_start is None and not np.any(self._grid(inputs["Sf_lfrac"]) + self._grid(inputs["Sf_ofrac"])):
+            # The driver's init-time call: no fractions merged yet. Use the IC's.
+            coupled = {k: self.ic[k] for k in COUPLED_INPUTS}
+        state["TS"] = coupled["TS"]
+        forcing_now = {"LANDFRAC": coupled["LANDFRAC"], "OCNFRAC": coupled["OCNFRAC"], "ICEFRAC": coupled["ICEFRAC"],
+                       "PHIS": self.phis}
+        if "global_mean_co2" in self.input_names:
+            forcing_now["global_mean_co2"] = np.full_like(self.phis, self.co2(t))
+        forcing_next = dict(forcing_now)
+        forcing_next["SOLIN"] = self.insolation.window_mean(*NoLeapTime.ymd_tod(t), ACE_DT,
+                                                            offset_seconds=SOLIN_OFFSET)
+        if "global_mean_co2" in self.input_names:
+            forcing_next["global_mean_co2"] = np.full_like(self.phis, self.co2(t + ACE_DT))
+        out = self.step(state, forcing_now, forcing_next)
+        self.state_lo = state
+        self.state_hi = {n: out[n] for n in self.prognostic_names}
+        self.fluxes = {n: out[n] for n in FLUX_NAMES if n in out}
+        self.diagnostics = out
+        self.window_start = t
+        self.n_steps += 1
+
+    def step(self, state: dict, forcing_now: dict, forcing_next: dict) -> dict:
+        """One fme step, exactly as ``Stepper.predict_generator`` does it. Arrays are (nlat, nlon) numpy."""
+        torch = self._torch
+        from fme.core.step.args import StepArgs
+
+        def t(a):
+            return torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float32, device=self.device)[None]
+
+        input_data = {n: t(state[n]) for n in self.prognostic_names}
+        for n in self.input_only_names:
+            input_data[n] = t(forcing_next[n] if n in self.next_step_forcing_names else forcing_now[n])
+        next_step = {n: t(forcing_next[n]) for n in self.next_step_input_names}
+        with torch.no_grad():
+            result = self.stepper.step(StepArgs(input=input_data, next_step_input_data=next_step,
+                                                stepper_state=self.stepper_state))
+        self.stepper_state = result.stepper_state
+        return {k: v[0].double().cpu().numpy() for k, v in result.output.items()}
+
+    # ---------------------------------------------------------------- exports
+    def _export(self, t: float, outputs: dict):
+        mid = t + 0.5 * self.coupling_dt
+        alpha = (mid - self.window_start) / ACE_DT
+        state = {n: (1.0 - alpha) * self.state_lo[n] + alpha * self.state_hi[n]
+                 for n in SURFACE_STATE if n in self.state_hi}
+        state["PHIS"] = self.phis
+        # Shortwave shape: mean insolation over this interval relative to the window, so the window total is kept.
+        ymd, tod = NoLeapTime.ymd_tod(t)
+        wymd, wtod = NoLeapTime.ymd_tod(self.window_start)
+        # ACE's flux windows are EAM's, half an hour late (as SOLIN): shape with that geometry, on the same midpoint
+        # grid for the interval and the window, so the 12 interval factors average to exactly 1 over the window.
+        solin_now = self.insolation.window_mean(ymd, tod, self.coupling_dt, substeps=8, offset_seconds=SOLIN_OFFSET)
+        solin_window = self.insolation.window_mean(wymd, wtod, ACE_DT, substeps=8 * self.calls_per_step,
+                                                   offset_seconds=SOLIN_OFFSET)
+        a2x, self.last_counts = compute_surface_exports(state, self.fluxes, solin_now, solin_window,
+                                                        self.surface_options)
+        if "global_mean_co2" in self.input_names:
+            co2_ppmv = 1.0e6 * self.co2(mid)
+            a2x["Sa_co2diag"] = np.full_like(self.phis, co2_ppmv)
+            a2x["Sa_co2prog"] = np.full_like(self.phis, co2_ppmv)
+        for name, view in outputs.items():
+            if name in a2x:
+                view[...] = a2x[name].reshape(view.shape)
+            elif name in self.diagnostics:  # an ACE output requested by name (diagnostics through cpl7 or tests)
+                view[...] = self.diagnostics[name].reshape(view.shape)
+            else:
+                view[...] = 0.0
+
+
+def create_emulator(config: dict) -> AceAtmosphere:
+    """Factory for the framework's Python backend."""
+    options = dict(config)
+    return AceAtmosphere(options)
