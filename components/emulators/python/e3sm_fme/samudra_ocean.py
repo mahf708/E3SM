@@ -212,6 +212,13 @@ class SamudraOcean:
         self.sst_floor = float(opts.get("sst_floor", 271.35))
         # cell-mean forcing from an emulated sea ice in this process, when there is one
         self.cell_mean_forcing = _as_bool(opts.get("cell_mean_forcing", "true"))
+        # "coupler": forcing from x2o (above); "atmosphere": ACE's own window-mean predictions, read from the ACE
+        # model in this process, with hfds = FSNS + FLDS - FLUS - LHFLX - SHFLX - L_f * snow, as fme's coupled
+        # stepper forces Samudra (ocean_forcings_from_atmosphere in the production SamudrACE configs)
+        self.forcing_source = str(opts.get("forcing_source", "coupler"))
+        if self.forcing_source not in ("coupler", "atmosphere"):
+            raise ValueError(f"forcing_source must be coupler or atmosphere, not {self.forcing_source!r}")
+        self.n_atmosphere_samples = 0
         self.checkpoint = opts["checkpoint"]
         self._load_stepper(self.checkpoint, _as_bool(opts.get("use_ema", "true")))
         start = datetime.datetime.fromisoformat(opts["start"])
@@ -388,6 +395,18 @@ class SamudraOcean:
         ice = shared.peek("ice") if self.cell_mean_forcing else None
         surface = getattr(ice, "surface_for_ocean", None) if ice is not None else None
         sample = forcing_sample(x2o, self.ice_fraction_floor, self.ocean_albedo, surface)
+        if self.forcing_source == "atmosphere":
+            atm = shared.get("atm")
+            f = atm.window_fluxes(lo)
+            if f is not None:
+                sample = dict(sample)
+                for n in self.forcing_names:
+                    if n == "hfds":
+                        sample[n] = (f["FSNS"] + f["FLDS"] - f["FLUS"] - f["LHFLX"] - f["SHFLX"]
+                                     - 334000.0 * f["frozen_precipitation_rate"])  # fme config value
+                    else:
+                        sample[n] = f[n]
+                self.n_atmosphere_samples += 1
         while lo < hi - 1e-6:
             close = self.window_start + OCEAN_DT
             seg = min(hi, close)

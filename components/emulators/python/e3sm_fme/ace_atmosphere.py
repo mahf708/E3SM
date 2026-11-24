@@ -40,6 +40,7 @@ import math
 
 import numpy as np
 
+from . import shared
 from .insolation import Insolation, Orbit
 from .prescribed import AEROSOL_DEPOSITION, PrescribedMonthly
 from .surface import A2X_FIELDS, SurfaceOptions, compute_surface_exports, surface_inputs_from_coupler
@@ -119,10 +120,12 @@ class AceAtmosphere:
         self.state_lo = None  # state at the window start (dict of numpy (nlat, nlon))
         self.state_hi = None  # ACE's prediction at the window end
         self.fluxes = None    # window means over the window
+        self.recent_fluxes: dict[float, dict] = {}  # the last two windows' fluxes, by window start (for the ocean)
         self.stepper_state = None
         self.n_steps = 0
         self.last_counts: dict = {}
         torch.manual_seed(self.seed)
+        shared.register("atm", self)  # an emulated ocean in this process may take ACE's own fluxes
 
     # ---------------------------------------------------------------- setup
     def _load_stepper(self, path: str, use_ema: bool):
@@ -244,6 +247,20 @@ class AceAtmosphere:
         if state["rng_cuda"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all([s.cpu() for s in state["rng_cuda"]])
 
+    # ---------------------------------------------------------------- for an emulated ocean in this process
+    def window_fluxes(self, t: float) -> dict | None:
+        """ACE's window-mean fluxes over the 6 h window containing the instant just after ``t`` (seconds), or None
+        before ACE has stepped. An emulated ocean forced as fme's coupled stepper forces it reads these."""
+        if self.window_start is not None and self.fluxes is not None and not self.recent_fluxes:
+            self.recent_fluxes[self.window_start] = self.fluxes  # after a restart
+        for ws, f in self.recent_fluxes.items():
+            if ws - 1e-6 <= t < ws + ACE_DT - 1e-6:
+                return f
+        if not self.recent_fluxes:
+            return None
+        raise ValueError(f"ACE has no window containing {NoLeapTime.ymd_tod(t)} (windows from "
+                         f"{[NoLeapTime.ymd_tod(k) for k in sorted(self.recent_fluxes)]})")
+
     # ---------------------------------------------------------------- stepping
     def _grid(self, a) -> np.ndarray:
         return np.asarray(a, dtype=np.float64).reshape(NLAT, NLON)
@@ -284,6 +301,8 @@ class AceAtmosphere:
         self.solin_toa = forcing_next["SOLIN"]  # the window-mean TOA insolation ACE's fluxes belong to
         self.diagnostics = out
         self.window_start = t
+        self.recent_fluxes = {k: v for k, v in self.recent_fluxes.items() if k >= t - ACE_DT - 1e-6}
+        self.recent_fluxes[t] = self.fluxes
         self.n_steps += 1
 
     def step(self, state: dict, forcing_now: dict, forcing_next: dict) -> dict:

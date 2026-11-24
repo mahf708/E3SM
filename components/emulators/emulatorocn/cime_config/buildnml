@@ -45,7 +45,8 @@ def buildnml(case, caseroot, compname):
            "--initial-condition", ic, "--static-file", static, "--start", start,
            "--python-path", ":".join(p for p in (case.get_value("EMULATOR_PYTHON_PATH"), site_packages) if p),
            "--python-home", home, "--seed", str(case.get_value("EMULATOROCN_SEED")),
-           "--coupling-dt", str(86400 // int(case.get_value("OCN_NCPL")))]
+           "--coupling-dt", str(86400 // int(case.get_value("OCN_NCPL"))),
+           "--forcing-source", case.get_value("EMULATOROCN_FORCING_SOURCE") or "coupler"]
     device = case.get_value("EMULATOROCN_DEVICE")
     if device:
         cmd += ["--device", device]

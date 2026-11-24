@@ -69,16 +69,30 @@ cat >> user_nl_elm <<EOF
  ! As the training member (v3.LR.historical_0101):
  ! its land state at the start date,
  finidat = '$ELM_IC'
- ! E3SMv3's historical land use (natpft=17); master's default for this
- ! configuration (c211019) is laid out for crops (natpft=15 + cft=2),
- flanduse_timeseries = '\${DIN_LOC_ROOT}/lnd/clm2/surfdata_map/landuse.timeseries_0.5x0.5_hist_simyr1850-2015_c240308.nc'
- ! and the member's pairing of that file with this surface dataset.
+ ! the member's pairing of its land-use file with this surface dataset,
  check_dynpft_consistency = .false.
  ! Hourly land surface for the coupling checks
  hist_fincl2 = 'TSA','TG','TV','FSH','EFLX_LH_TOT','FSDS','FLDS','FSR','FIRE','RAIN','SNOW','QBOT','TBOT','PBOT','WIND','H2OSNO','SOILWATER_10CM'
  hist_nhtfrq = 0, -1
  hist_mfilt  = 1, 24
 EOF
+
+if [ "$((10#${START:0:4}))" -lt 2015 ]; then
+  # E3SMv3's historical land use (natpft=17); master's default for this
+  # configuration (c211019) is laid out for crops (natpft=15 + cft=2)
+  cat >> user_nl_elm <<'EOF2'
+ flanduse_timeseries = '${DIN_LOC_ROOT}/lnd/clm2/surfdata_map/landuse.timeseries_0.5x0.5_hist_simyr1850-2015_c240308.nc'
+EOF2
+else
+  # after 2015 the member ran SSP2-4.5 land use, nitrogen deposition and population density
+  cat >> user_nl_elm <<'EOF2'
+ flanduse_timeseries = '${DIN_LOC_ROOT}/lnd/clm2/surfdata_map/landuse.timeseries_0.5x0.5_ssp2_rcp45_simyr2015-2100_c240408.nc'
+ stream_fldfilename_ndep = '${DIN_LOC_ROOT}/lnd/clm2/ndepdata/fndep_elm_cbgc_exp_simyr1849-2101_1.9x2.5_ssp245_c240903.nc'
+ stream_year_last_ndep = 2100
+ stream_fldfilename_popdens = '${DIN_LOC_ROOT}/lnd/clm2/firedata/elmforc.Li_20181205_mod_hist_SSP2_CMIP6_hdm_0.5x0.5_AVHRR_simyr1850-2100_c240906.nc'
+ stream_year_last_popdens = 2100
+EOF2
+fi
 
 if [ "$MEMBER_OCEAN" = 1 ]; then
   # The member's own 5-day SST and sea ice, the year before through the year after the start

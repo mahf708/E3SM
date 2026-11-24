@@ -54,6 +54,17 @@
     <desc>Seed of the ocean's noise (it is a stochastic model).</desc>
   </entry>
 
+  <entry id="EMULATOROCN_FORCING_SOURCE">
+    <type>char</type>
+    <valid_values>coupler,atmosphere</valid_values>
+    <default_value>coupler</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>Where Samudra's forcing comes from. coupler: the x2o fields (cell means with an emulated sea ice).
+    atmosphere: the emulated atmosphere's own window-mean predictions, as fme's coupled stepper forces Samudra
+    (needs ACE on the same root rank).</desc>
+  </entry>
+
   <description>
     <desc compset="_EMULATOROCN">EMULATOROCN: machine-learned ocean and its sea ice (fme/Samudra) through the emulator coupling API</desc>
   </description>

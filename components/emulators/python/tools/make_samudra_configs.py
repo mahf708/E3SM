@@ -37,6 +37,7 @@ def main(argv=None):
     p.add_argument("--seed", default="0")
     p.add_argument("--coupling-dt", default="1800")
     p.add_argument("--input-interval", default="ending", choices=("ending", "starting"))
+    p.add_argument("--forcing-source", default="coupler", choices=("coupler", "atmosphere"))
     p.add_argument("--name", default="ocn")
     p.add_argument("--diagnostics", nargs="*", default=[],
                    help="Samudra outputs or forcing channels to export under their own names")
@@ -55,6 +56,7 @@ def main(argv=None):
         "seed": a.seed,
         "coupling_dt": a.coupling_dt,
         "input_interval": a.input_interval,
+        "forcing_source": a.forcing_source,
     }
     for key, value in (("static_file", a.static_file), ("device", a.device), ("python_home", a.python_home)):
         if value:

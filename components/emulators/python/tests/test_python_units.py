@@ -105,6 +105,24 @@ for f in (0.0, 0.5, 1.0):
             "SHFLX": -(a_ * so + f * si), "FLUS": -(a_ * uo + f * ui)}
     check(all(abs(c[k][0] - v) <= 1e-9 * max(1, abs(v)) for k, v in want.items()), f"cell means at ifrac {f}")
 
+# ---------------------------------------------------------------- ACE's windows, as an emulated ocean reads them
+import types  # noqa: E402
+
+from e3sm_fme.ace_atmosphere import ACE_DT, AceAtmosphere  # noqa: E402
+
+fake = types.SimpleNamespace(window_start=None, fluxes=None, recent_fluxes={})
+check(AceAtmosphere.window_fluxes(fake, 0.0) is None, "no window before ACE steps")
+fake = types.SimpleNamespace(window_start=ACE_DT, fluxes={"w": 1}, recent_fluxes={0.0: {"w": 0}, ACE_DT: {"w": 1}})
+check(AceAtmosphere.window_fluxes(fake, 0.0)["w"] == 0 and AceAtmosphere.window_fluxes(fake, ACE_DT - 1800)["w"] == 0
+      and AceAtmosphere.window_fluxes(fake, ACE_DT)["w"] == 1, "interval start picks its 6 h window")
+try:
+    AceAtmosphere.window_fluxes(fake, 2 * ACE_DT)
+    check(False, "a window ACE has not opened raises")
+except ValueError:
+    pass
+fake = types.SimpleNamespace(window_start=ACE_DT, fluxes={"w": 5}, recent_fluxes={})
+check(AceAtmosphere.window_fluxes(fake, ACE_DT + 1800)["w"] == 5, "after a restart the held window is used")
+
 print("test_python_units:", "PASS" if failures == 0 else f"{failures} failures")
 sys.exit(1 if failures else 0)
 _ = math
