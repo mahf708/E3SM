@@ -63,7 +63,8 @@ def buildnml(case, caseroot, compname):
         cmd += ["--aerosol-files", aerosols]
     cmd += ["--surface-layer", case.get_value("EMULATORATM_SURFACE_LAYER"),
             "--reference-height", str(case.get_value("EMULATORATM_REFERENCE_HEIGHT")),
-            "--land-ts", case.get_value("EMULATORATM_LAND_TS")]
+            "--land-ts", case.get_value("EMULATORATM_LAND_TS"),
+            "--sw-partition", case.get_value("EMULATORATM_SW_PARTITION")]
     device = case.get_value("EMULATORATM_DEVICE")
     if device:
         cmd += ["--device", device]

@@ -76,6 +76,16 @@
       which breaks the land-atmosphere feedback while still forcing the land.</desc>
   </entry>
 
+  <entry id="EMULATORATM_SW_PARTITION">
+    <type>char</type>
+    <valid_values>datm,erbs</valid_values>
+    <default_value>datm</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>How the atmosphere's total downward shortwave is split into the coupler's four bands: datm's fixed
+      fractions, or direct/diffuse from the clearness index (Erbs et al. 1982).</desc>
+  </entry>
+
   <entry id="EMULATORATM_DEVICE">
     <type>char</type>
     <valid_values>,cuda,cpu</valid_values>

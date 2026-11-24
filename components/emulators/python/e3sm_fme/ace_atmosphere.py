@@ -25,6 +25,8 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
                       keeps its own TS (blended by land fraction in coastal cells, where Sx_t is already a merge),
                       while the land is still forced by ACE. An experiment that breaks the land-atmosphere feedback
                       to separate the land's response to ACE's forcing from the feedback through ACE.
+  sw_partition        ``datm`` (default): datm's fixed shortwave bands; ``erbs``: direct/diffuse from the clearness
+                      index (see surface.SurfaceOptions)
   aerosol_files       colon-separated monthly aerosol deposition files (datm's presaero variables, e.g. the CMIP6
                       historical and SSP2-4.5 files); exported as Faxa_bc*, Faxa_oc*, Faxa_dst*. ACE predicts no
                       deposition, and without these the land sees none (no aerosol darkening of snow).
@@ -107,7 +109,8 @@ class AceAtmosphere:
         if self.land_ts not in ("coupler", "self"):
             raise ValueError(f"land_ts must be coupler or self, not {self.land_ts!r}")
         self.surface_options = SurfaceOptions(layer=str(opts.get("surface_layer", "near_surface")),
-                                              reference_height=float(opts.get("reference_height", 10.0)))
+                                              reference_height=float(opts.get("reference_height", 10.0)),
+                                              sw_partition=str(opts.get("sw_partition", "datm")))
         aerosol_files = [f for f in str(opts.get("aerosol_files", "")).split(":") if f]
         self.aerosols = (PrescribedMonthly(aerosol_files, AEROSOL_DEPOSITION, self.lat2d, self.lon2d)
                          if aerosol_files else None)
@@ -215,6 +218,7 @@ class AceAtmosphere:
             "state_lo": self.state_lo,
             "state_hi": self.state_hi,
             "fluxes": self.fluxes,
+            "solin_toa": getattr(self, "solin_toa", None),
             "diagnostics": getattr(self, "diagnostics", None),
             "stepper_state": self.stepper_state,
             "n_steps": self.n_steps,
@@ -231,6 +235,7 @@ class AceAtmosphere:
         if state["checkpoint"] != self.checkpoint_path or state["start_seconds"] != self.start_seconds:
             raise ValueError(f"{path} was written by a run of {state['checkpoint']} started at "
                              f"{NoLeapTime.ymd_tod(state['start_seconds'])}, not this one")
+        self.solin_toa = state.get("solin_toa")
         for key in ("time_seconds", "window_start", "state_lo", "state_hi", "fluxes", "diagnostics",
                     "stepper_state", "n_steps"):
             setattr(self, key, state[key])
@@ -275,6 +280,7 @@ class AceAtmosphere:
         self.state_lo = state
         self.state_hi = {n: out[n] for n in self.prognostic_names}
         self.fluxes = {n: out[n] for n in FLUX_NAMES if n in out}
+        self.solin_toa = forcing_next["SOLIN"]  # the window-mean TOA insolation ACE's fluxes belong to
         self.diagnostics = out
         self.window_start = t
         self.n_steps += 1
@@ -313,7 +319,7 @@ class AceAtmosphere:
         solin_window = self.insolation.window_mean(wymd, wtod, ACE_DT, substeps=8 * self.calls_per_step,
                                                    offset_seconds=SOLIN_OFFSET)
         a2x, self.last_counts = compute_surface_exports(state, self.fluxes, solin_now, solin_window,
-                                                        self.surface_options)
+                                                        self.surface_options, toa_window=self.solin_toa)
         if "global_mean_co2" in self.input_names:
             co2_ppmv = 1.0e6 * self.co2(mid)
             a2x["Sa_co2diag"] = np.full_like(self.phis, co2_ppmv)

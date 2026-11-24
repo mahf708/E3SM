@@ -42,6 +42,13 @@ def saturation_vapor_pressure(tk: np.ndarray, tk_bot: np.ndarray) -> np.ndarray:
     return np.where(tk_bot < TKFRZ, ice, water)
 
 
+def erbs_diffuse_fraction(kt: np.ndarray) -> np.ndarray:
+    """Diffuse fraction of global horizontal shortwave from the clearness index (Erbs, Klein and Duffie 1982)."""
+    kt = np.clip(kt, 0.0, 1.0)
+    mid = 0.9511 - 0.1604 * kt + 4.388 * kt**2 - 16.638 * kt**3 + 12.336 * kt**4
+    return np.where(kt <= 0.22, 1.0 - 0.09 * kt, np.where(kt <= 0.80, mid, 0.165))
+
+
 @dataclasses.dataclass
 class SurfaceOptions:
     #: ``near_surface``: the 2 m / 10 m diagnostics (Tat2m, Qat2m, Uat10m, Vat10m) at ``reference_height`` with
@@ -49,13 +56,18 @@ class SurfaceOptions:
     #: hypsometric mid-height.
     layer: str = "near_surface"
     reference_height: float = 10.0  # m, near_surface only
+    #: ``datm``: datm's fixed partition of downwelling shortwave (41% diffuse, always); ``erbs``: the direct/diffuse
+    #: split from the clearness index (surface over top-of-atmosphere window-mean shortwave, Erbs et al. 1982),
+    #: with datm's visible shares within direct (0.28/0.59) and diffuse (0.24/0.41). The total is unchanged.
+    sw_partition: str = "datm"
     cap_humidity: bool = True
     diurnal_shortwave: bool = True
 
 
 def compute_surface_exports(state: dict[str, np.ndarray], fluxes: dict[str, np.ndarray],
                             solin_now: np.ndarray | None, solin_window: np.ndarray | None,
-                            opt: SurfaceOptions = SurfaceOptions()) -> tuple[dict[str, np.ndarray], dict]:
+                            opt: SurfaceOptions = SurfaceOptions(),
+                            toa_window: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], dict]:
     """a2x fields from the emulator's near-surface state and window-mean fluxes.
 
     ``state``: PS, PHIS, Tat2m, Qat2m, Uat10m, Vat10m (snapshots, already blended in time).
@@ -115,10 +127,25 @@ def compute_surface_exports(state: dict[str, np.ndarray], fluxes: dict[str, np.n
     fsds = fluxes["FSDS"]
     counts["negative_fsds"] = int((fsds < 0).sum())
     down = np.maximum(fsds, 0.0) * factor
-    out["Faxa_swvdr"] = down * FRAC_SWVDR
-    out["Faxa_swndr"] = down * FRAC_SWNDR
-    out["Faxa_swvdf"] = down * FRAC_SWVDF
-    out["Faxa_swndf"] = down * FRAC_SWNDF
+    if opt.sw_partition == "datm":
+        fdir_vis, fdir_nir, fdif_vis, fdif_nir = FRAC_SWVDR, FRAC_SWNDR, FRAC_SWVDF, FRAC_SWNDF
+    elif opt.sw_partition == "erbs":
+        if toa_window is None:
+            raise ValueError("the erbs shortwave partition needs the window-mean top-of-atmosphere insolation")
+        sun = toa_window > 1.0
+        kt = np.where(sun, np.maximum(fsds, 0.0) / np.where(sun, toa_window, 1.0), 0.0)
+        fd = erbs_diffuse_fraction(kt)
+        vis_dir = FRAC_SWVDR / (FRAC_SWVDR + FRAC_SWNDR)
+        vis_dif = FRAC_SWVDF / (FRAC_SWVDF + FRAC_SWNDF)
+        fdir_vis, fdir_nir = (1 - fd) * vis_dir, (1 - fd) * (1 - vis_dir)
+        fdif_vis, fdif_nir = fd * vis_dif, fd * (1 - vis_dif)
+        counts["mean_diffuse_fraction_sunlit"] = float(fd[sun].mean()) if sun.any() else 0.0
+    else:
+        raise ValueError(f"sw_partition must be datm or erbs, not {opt.sw_partition!r}")
+    out["Faxa_swvdr"] = down * fdir_vis
+    out["Faxa_swndr"] = down * fdir_nir
+    out["Faxa_swvdf"] = down * fdif_vis
+    out["Faxa_swndf"] = down * fdif_nir
     if "FSUS" in fluxes:
         fsus = fluxes["FSUS"]
     elif "FSNS" in fluxes:
