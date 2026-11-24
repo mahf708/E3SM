@@ -21,6 +21,10 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
   seed                torch seed for the network's noise (default 0)
   solar_constant      W/m2 (default 1360.57, fitted to E3SMv3's SOLIN)
   orbit_year          year for Berger's elements if the driver gives no orbit (default 1990, E3SM's fixed year)
+  land_ts             ``coupler`` (default): TS over land is the land model's (x2a Sx_t); ``self``: over land ACE
+                      keeps its own TS (blended by land fraction in coastal cells, where Sx_t is already a merge),
+                      while the land is still forced by ACE. An experiment that breaks the land-atmosphere feedback
+                      to separate the land's response to ACE's forcing from the feedback through ACE.
   aerosol_files       colon-separated monthly aerosol deposition files (datm's presaero variables, e.g. the CMIP6
                       historical and SSP2-4.5 files); exported as Faxa_bc*, Faxa_oc*, Faxa_dst*. ACE predicts no
                       deposition, and without these the land sees none (no aerosol darkening of snow).
@@ -99,6 +103,9 @@ class AceAtmosphere:
         self._load_co2(opts.get("co2_file"))
         self.insolation = Insolation(Orbit.for_year(int(opts.get("orbit_year", 1990))),
                                      self.lat2d, self.lon2d, s0=float(opts.get("solar_constant", 1360.57)))
+        self.land_ts = str(opts.get("land_ts", "coupler"))
+        if self.land_ts not in ("coupler", "self"):
+            raise ValueError(f"land_ts must be coupler or self, not {self.land_ts!r}")
         self.surface_options = SurfaceOptions(layer=str(opts.get("surface_layer", "near_surface")),
                                               reference_height=float(opts.get("reference_height", 10.0)))
         aerosol_files = [f for f in str(opts.get("aerosol_files", "")).split(":") if f]
@@ -250,6 +257,10 @@ class AceAtmosphere:
         if self.window_start is None and not np.any(self._grid(inputs["Sf_lfrac"]) + self._grid(inputs["Sf_ofrac"])):
             # The driver's init-time call: no fractions merged yet. Use the IC's.
             coupled = {k: self.ic[k] for k in COUPLED_INPUTS}
+        if self.land_ts == "self":
+            # break the feedback: the land is forced by ACE but ACE does not see the land's surface temperature
+            lf = coupled["LANDFRAC"]
+            coupled["TS"] = lf * state["TS"] + (1.0 - lf) * coupled["TS"]
         state["TS"] = coupled["TS"]
         forcing_now = {"LANDFRAC": coupled["LANDFRAC"], "OCNFRAC": coupled["OCNFRAC"], "ICEFRAC": coupled["ICEFRAC"],
                        "PHIS": self.phis}

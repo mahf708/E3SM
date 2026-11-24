@@ -66,6 +66,16 @@
     <desc>Height (m) the near-surface state is reported at (Sa_z).</desc>
   </entry>
 
+  <entry id="EMULATORATM_LAND_TS">
+    <type>char</type>
+    <valid_values>coupler,self</valid_values>
+    <default_value>coupler</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Experiment switch: TS over land from the land model (coupler), or the atmosphere's own (self),
+      which breaks the land-atmosphere feedback while still forcing the land.</desc>
+  </entry>
+
   <entry id="EMULATORATM_DEVICE">
     <type>char</type>
     <valid_values>,cuda,cpu</valid_values>

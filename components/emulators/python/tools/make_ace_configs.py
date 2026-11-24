@@ -39,6 +39,7 @@ def main(argv=None):
     p.add_argument("--aerosol-files", default="", help="colon-separated prescribed aerosol deposition files")
     p.add_argument("--surface-layer", default="near_surface", choices=("near_surface", "lowest_level"))
     p.add_argument("--reference-height", default="10")
+    p.add_argument("--land-ts", default="coupler", choices=("coupler", "self"))
     p.add_argument("--diagnostics", nargs="*", default=[],
                    help="ACE outputs to export under their own names (to cpl7 history or tests)")
     a = p.parse_args(argv)
@@ -66,6 +67,7 @@ def main(argv=None):
         options["aerosol_files"] = a.aerosol_files
     options["surface_layer"] = a.surface_layer
     options["reference_height"] = a.reference_height
+    options["land_ts"] = a.land_ts
     atm = EmulatorConfig(name=a.name, model=Model(backend="python", path=a.checkpoint, options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
     cpl7 = EmulatorConfig(name="cpl7", model=Model(backend="stub"), dimensions=column,
