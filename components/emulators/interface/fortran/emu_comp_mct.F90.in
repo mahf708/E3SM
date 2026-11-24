@@ -20,7 +20,8 @@
 !> Restarts: when the driver's restart alarm is on, the cap steps as usual and
 !> then has the emulator save its state to <case>.emulator@COMP@.r.<date>.pt,
 !> named in rpointer.@COMP@. A continue run reads it in the second init phase
-!> and repeats that step, which re-exports what the original run exported.
+!> and repeats that step, which re-exports what the original run exported. A
+!> branch run does the same with the reference case's files.
 !>
 !> Under the MOAB driver (HAVE_MOAB) the coupler exchanges fields only through
 !> iMOAB tags. The cap registers the component as a point cloud on its own
@@ -98,10 +99,12 @@ contains
       call shr_file_setLogUnit(logunit)
 
       if (phase == 1) then
-         continue_run = trim(start_type) == 'continue'
+         ! A branch run starts from another case's restart files, which CIME stages
+         ! in the run directory with their rpointers: for the emulator, the same as
+         ! a continue. A hybrid run starts from the configured initial condition.
+         continue_run = trim(start_type) == 'continue' .or. trim(start_type) == 'branch'
          if (trim(start_type) /= 'startup' .and. .not. continue_run) then
-            ! A branch would read another case's restart; not supported yet.
-            call shr_sys_abort(tag//' startup and continue runs are supported, not '//trim(start_type))
+            call shr_sys_abort(tag//' startup, hybrid, continue and branch runs are supported, not '//trim(start_type))
          end if
 
          emulator_config = 'emulator_config.yaml'

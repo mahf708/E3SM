@@ -1,0 +1,12 @@
+#!/bin/bash
+# Emulator compsets (F20TR-EMUATM, WCYCL20TR-EMU) set up as the E3SMv3 member the emulators were trained on.
+D=/pscratch/sd/m/mahf708/emu-atmlnd-data
+./xmlchange RUN_STARTDATE=1995-01-01,NTASKS=128,ROOTPE=0,HIST_OPTION=nhours,HIST_N=6
+DEV=cuda; [ "$(./xmlquery --value MACH)" = pm-cpu ] && DEV=cpu
+./xmlchange EMULATORATM_DEVICE=$DEV
+if ./xmlquery EMULATOROCN_DEVICE >/dev/null 2>&1; then ./xmlchange EMULATOROCN_DEVICE=$DEV; fi
+if [ "$(./xmlquery --value COMP_OCN)" = docn ]; then
+  ./xmlchange SSTICE_DATA_FILENAME=$D/member-ocean/sst_ice_v3.LR.historical_0101_gauss180x360_1994-1996.nc
+  ./xmlchange SSTICE_GRID_FILENAME=$D/inputdata/share/domains/domain.ocn.gauss180x360_IcoswISC30E3r5.20261123.nc
+  ./xmlchange SSTICE_YEAR_ALIGN=1994,SSTICE_YEAR_START=1994,SSTICE_YEAR_END=1996
+fi

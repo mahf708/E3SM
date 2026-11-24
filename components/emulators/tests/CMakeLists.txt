@@ -80,6 +80,12 @@ if(EMULATOR_ENABLE_PYTHON)
       ENVIRONMENT "PYTHONHOME=${EMULATOR_PYTHON_HOME}")
 
     set(EMULATOR_TEST_HAVE_PYTHON ON)
+
+    # The e3sm_fme models' physics (insolation, surface exports, sea ice, the ocean's forcing): numpy only
+    foreach(t test_python_units test_sea_ice)
+      add_test(NAME e3sm_fme_${t}
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../python/tests/${t}.py)
+    endforeach()
   endif()
 endif()
 

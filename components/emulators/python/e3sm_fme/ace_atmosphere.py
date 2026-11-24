@@ -232,9 +232,10 @@ class AceAtmosphere:
         state = torch.load(path, map_location=self.device, weights_only=False)
         if state.get("format") != 1:
             raise ValueError(f"{path}: unknown restart format {state.get('format')}")
-        if state["checkpoint"] != self.checkpoint_path or state["start_seconds"] != self.start_seconds:
-            raise ValueError(f"{path} was written by a run of {state['checkpoint']} started at "
-                             f"{NoLeapTime.ymd_tod(state['start_seconds'])}, not this one")
+        if state["checkpoint"] != self.checkpoint_path:
+            raise ValueError(f"{path} was written by a run of {state['checkpoint']}, not {self.checkpoint_path}")
+        # A branch run's configured start is the branch date, not the reference run's start: the restored
+        # window and clock carry the time, so only the checkpoint has to match.
         self.solin_toa = state.get("solin_toa")
         for key in ("time_seconds", "window_start", "state_lo", "state_hi", "fluxes", "diagnostics",
                     "stepper_state", "n_steps"):
