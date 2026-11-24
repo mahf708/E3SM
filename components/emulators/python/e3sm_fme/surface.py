@@ -18,6 +18,9 @@ RDAIR = RGAS / 28.966
 CPDAIR = 1.00464e3
 TKFRZ = 273.15
 RHOFW = 1.000e3
+# Interface between the lowest two layers of the 8-layer EAMv3 coarsening: p = AK_BOT + BK_BOT * PS
+AK_BOT = 2328.474853515625
+BK_BOT = 0.8722758889198303
 # datm's fixed partition of downwelling shortwave into the coupler's bands.
 FRAC_SWVDR, FRAC_SWNDR, FRAC_SWVDF, FRAC_SWNDF = 0.28, 0.31, 0.24, 0.17
 
@@ -41,7 +44,11 @@ def saturation_vapor_pressure(tk: np.ndarray, tk_bot: np.ndarray) -> np.ndarray:
 
 @dataclasses.dataclass
 class SurfaceOptions:
-    reference_height: float = 10.0  # m; the 2 m / 10 m diagnostics at 10 m with pbot = PS (datm's JRA convention)
+    #: ``near_surface``: the 2 m / 10 m diagnostics (Tat2m, Qat2m, Uat10m, Vat10m) at ``reference_height`` with
+    #: pbot = PS (datm's JRA convention); ``lowest_level``: the lowest layer (T_7, STW_7, U_7, V_7) at its
+    #: hypsometric mid-height.
+    layer: str = "near_surface"
+    reference_height: float = 10.0  # m, near_surface only
     cap_humidity: bool = True
     diurnal_shortwave: bool = True
 
@@ -57,11 +64,19 @@ def compute_surface_exports(state: dict[str, np.ndarray], fluxes: dict[str, np.n
     """
     counts = {}
     ps = state["PS"]
-    z = np.full_like(ps, opt.reference_height)
-    u, v, tbot = state["Uat10m"], state["Vat10m"], state["Tat2m"]
-    counts["negative_humidity"] = int((state["Qat2m"] < 0).sum())
-    shum = np.maximum(state["Qat2m"], 0.0)
-    pbot = ps
+    if opt.layer == "near_surface":
+        z = np.full_like(ps, opt.reference_height)
+        u, v, tbot, q = state["Uat10m"], state["Vat10m"], state["Tat2m"], state["Qat2m"]
+        pbot = ps
+    elif opt.layer == "lowest_level":
+        u, v, tbot, q = state["U_7"], state["V_7"], state["T_7"], state["STW_7"]
+        pbot = 0.5 * (ps + (AK_BOT + BK_BOT * ps))
+        tv = tbot * (1.0 + 0.608 * np.maximum(q, 0.0))
+        z = (RDAIR * tv / G) * np.log(ps / pbot)
+    else:
+        raise ValueError(f"surface layer must be near_surface or lowest_level, not {opt.layer!r}")
+    counts["negative_humidity"] = int((q < 0).sum())
+    shum = np.maximum(q, 0.0)
     if opt.cap_humidity:
         e = saturation_vapor_pressure(tbot, tbot)
         qsat = 0.622 * e / np.maximum(pbot - 0.378 * e, 1.0)

@@ -48,6 +48,24 @@
       Default: CMIP6 historical, then SSP2-4.5 (the training member's scenario after 2015).</desc>
   </entry>
 
+  <entry id="EMULATORATM_SURFACE_LAYER">
+    <type>char</type>
+    <valid_values>near_surface,lowest_level</valid_values>
+    <default_value>near_surface</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Which atmospheric state the surface sees: ACE's 2 m / 10 m diagnostics at
+      EMULATORATM_REFERENCE_HEIGHT with pbot = PS, or its lowest layer at its mid-height.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_REFERENCE_HEIGHT">
+    <type>real</type>
+    <default_value>10.0</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Height (m) the near-surface state is reported at (Sa_z).</desc>
+  </entry>
+
   <entry id="EMULATORATM_DEVICE">
     <type>char</type>
     <valid_values>,cuda,cpu</valid_values>

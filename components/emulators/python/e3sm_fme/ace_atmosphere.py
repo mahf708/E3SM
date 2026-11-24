@@ -50,7 +50,7 @@ A2X_EXTRA = ("Sa_co2diag", "Sa_co2prog")
 #: Window-mean flux channels (held over the window, never interpolated: interpolating them cost -42 W/m2).
 FLUX_NAMES = ("FLDS", "FSDS", "FSNS", "FSUS", "surface_precipitation_rate", "frozen_precipitation_rate",
               "LHFLX", "SHFLX", "FLUS", "FLUT", "FSUTOA", "TAUX", "TAUY", "DTENDTTW")
-SURFACE_STATE = ("PS", "PHIS", "Tat2m", "Qat2m", "Uat10m", "Vat10m")
+SURFACE_STATE = ("PS", "PHIS", "Tat2m", "Qat2m", "Uat10m", "Vat10m", "T_7", "STW_7", "U_7", "V_7")
 COUPLED_INPUTS = ("TS", "LANDFRAC", "OCNFRAC", "ICEFRAC")
 
 
@@ -99,7 +99,8 @@ class AceAtmosphere:
         self._load_co2(opts.get("co2_file"))
         self.insolation = Insolation(Orbit.for_year(int(opts.get("orbit_year", 1990))),
                                      self.lat2d, self.lon2d, s0=float(opts.get("solar_constant", 1360.57)))
-        self.surface_options = SurfaceOptions()
+        self.surface_options = SurfaceOptions(layer=str(opts.get("surface_layer", "near_surface")),
+                                              reference_height=float(opts.get("reference_height", 10.0)))
         aerosol_files = [f for f in str(opts.get("aerosol_files", "")).split(":") if f]
         self.aerosols = (PrescribedMonthly(aerosol_files, AEROSOL_DEPOSITION, self.lat2d, self.lon2d)
                          if aerosol_files else None)

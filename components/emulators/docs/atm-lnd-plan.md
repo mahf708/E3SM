@@ -51,23 +51,25 @@ window-mean fluxes, with shortwave put back on the diurnal cycle by instantaneou
 6. Science checks against `v3.LR.historical_0101` over held-out years (1995-1999, 2040+).
 7. Generalize: Samudra ocean (`emulatorocn`), shared gather/scatter for multi-rank components.
 
-## Status (2026-11-23)
+## Status (2026-11-23, evening)
 
-Steps 1-5 done. Case `F20TR-EMUATM.t1` (pm-cpu, MCT driver, ACE P1 on CPU on the root rank, 128 ranks) ran 2 days
-from 1995-01-01 (held out) to successful termination, ~150 s per simulated day. Against `v3.LR.historical_0101`
-(`python/tools/check_coupled_run.py`), day 2 over land: ELM surface temperature bias -0.44 K, RMSE 2.44 K
-(persistence 8.26 K); 2 m temperature RMSE 1.89 K (6.39 K); ACE's own 2 m temperature 1.64 K (5.94 K); no
-non-finite field. Shortwave reaches ELM on the diurnal cycle (Sahara column: 0 at night, 752 W/m2 at noon).
+All on local branch `mahf708/emulators/atm-lnd-coupling` (never pushed). Cases via
+`scripts/cases/create_f20tr_emuatm.sh` (member settings, 128 ranks = 2 pm-gpu nodes, `--driver mct|moab`,
+`--compset F20TR-EMUATM|WCYCL20TR-EMU`, `--member-ocean`).
 
-Case settings beyond the compset's defaults, all mirroring the training member: ELM `finidat` from its 1995-01-01
-restart, `flanduse_timeseries` c240308 (master's default for this configuration has crop dimensions), and
-`check_dynpft_consistency = .false.`; `--driver mct`.
+| Item | State |
+|---|---|
+| GPU (pm-gpu, gnu) | works; ~45-70 s/simulated day on 2 nodes (ELM BGC needs ~4 GB/rank at 64 ranks/node) |
+| Restarts | bit for bit: 1 day after a day-1 restart, 48 steps x 21888 coupler fields identical (F20TR-EMUATM.g2) |
+| Aerosol deposition | CMIP6 historical + SSP2-4.5 deposition prescribed (datm presaero variables) |
+| MOAB driver | works (F20TR-EMUATM.m2, 2 days, successful termination) |
+| Month, ACE + ELM vs ACE alone | Jan 1995 mean land TS bias -1.15 K (RMSE 2.55) vs ACE alone -0.38 K (1.76): Antarctica (-3.2 vs +0.6 K) |
+| Ocean + sea ice (WCYCL20TR-EMU) | 15 days: SST RMSE 0.52 K (persistence 0.85); ice MAE 0.013 (0.022); Arctic area 0.96, Antarctic 1.23 of truth |
 
-Known gaps, in order:
-- ACE on GPU (pm-gpu) for speed; then month-long runs and ACE-alone vs ACE+ELM against truth.
-- Emulator restarts (the cap refuses `continue`/`branch`).
-- Aerosol deposition is zero (ELM requires `atm_aero`): use datm's prescribed deposition stream.
-- MOAB driver (E3SM's default): the cap must register its mesh with iMOAB.
-- Prescribed SST is observed (HadOI); the member's own SST would make comparisons cleaner.
-- Inputdata (domain, maps) and default paths (checkpoint, venv, IC) are on scratch.
-- Ocean (Samudra) as `emulatorocn`, through the same cap.
+Open:
+- Antarctic summer cold bias with ELM: a coupled feedback (colder ice sheet -> colder TS to ACE -> less FLDS, colder
+  air). ACE's downward SW matches truth (372 W/m2); FLDS -9 W/m2; sensible heat into the surface (truth: out).
+  Sensitivity months running: reference height 2 m (c2), lowest model layer (c3).
+- Antarctic ice too large already after the first ocean window (1.17).
+- Inputdata (domains, maps) and default paths (checkpoints, venv, ICs) are on scratch.
+- Branch runs (continue works; branch refused).
