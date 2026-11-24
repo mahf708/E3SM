@@ -14,6 +14,11 @@ def register(role: str, model: object) -> None:
     _MODELS[role] = model
 
 
+def peek(role: str) -> object | None:
+    """The model registered under ``role``, or None."""
+    return _MODELS.get(role)
+
+
 def get(role: str) -> object:
     if role not in _MODELS:
         raise RuntimeError(

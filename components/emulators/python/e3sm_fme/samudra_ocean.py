@@ -117,12 +117,36 @@ IC_RENAME = {"iceAreaTotal": "ocean_sea_ice_fraction"}
 
 
 def forcing_sample(x2o: dict[str, np.ndarray], ice_fraction_floor: float = 0.01,
-                   ocean_albedo: float = 0.06) -> dict[str, np.ndarray]:
-    """One coupler call's Samudra forcing channels from x2o (formulas in the module docstring)."""
+                   ocean_albedo: float = 0.06, ice_surface: dict | None = None) -> dict[str, np.ndarray]:
+    """One coupler call's Samudra forcing channels from x2o (formulas in the module docstring).
+
+    With ``ice_surface`` (an emulated sea ice in this process, ``e3sm_fme.sea_ice``) the channels are cell means
+    over open water and ice, as in Samudra's training data: downward radiation and precipitation over the whole
+    cell from the ice's own imports (x2o has them only weighted by open water, so nothing under full ice), and the
+    turbulent and upward longwave fluxes as ``x2o (open water, weighted) + ifrac * the ice's own flux``. Stress is
+    already a cell mean in x2o; ``hfds`` stays MPAS-O's x2o sum.
+    """
     ifrac = np.clip(x2o["Si_ifrac"], 0.0, 1.0)
     a = np.maximum(1.0 - ifrac, ice_fraction_floor)
     swnet = x2o["Foxx_swnet"]
-    return {
+    if ice_surface is not None:
+        s = ice_surface
+        fi = np.clip(s["ifrac"].reshape(ifrac.shape), 0.0, 1.0)
+        # where the ice saw no atmosphere (the driver's first calls), fall back to unweighting x2o
+        ok = s["have_atm"].reshape(ifrac.shape)
+        rain, snow = s["rain"].reshape(ifrac.shape), s["snow"].reshape(ifrac.shape)
+        cell = {
+            "surface_precipitation_rate": rain + snow,
+            "frozen_precipitation_rate": snow,
+            "FLDS": s["lwdn"].reshape(ifrac.shape),
+            "FSDS": s["swdn"].reshape(ifrac.shape),
+            "LHFLX": -(x2o["Foxx_lat"] + fi * s["lat"].reshape(ifrac.shape)),
+            "SHFLX": -(x2o["Foxx_sen"] + fi * s["sen"].reshape(ifrac.shape)),
+            "FLUS": -(x2o["Foxx_lwup"] + fi * s["lwup"].reshape(ifrac.shape)),
+        }
+    else:
+        ok, cell = None, {}
+    out = {
         "TAUX": -x2o["Foxx_taux"],
         "TAUY": -x2o["Foxx_tauy"],
         "surface_precipitation_rate": (x2o["Faxa_rain"] + x2o["Faxa_snow"]) / a,
@@ -137,6 +161,9 @@ def forcing_sample(x2o: dict[str, np.ndarray], ice_fraction_floor: float = 0.01,
                  + x2o["Fioi_melth"] + x2o["PFioi_bergh"]
                  - LATENT_HEAT_FUSION * (x2o["Faxa_snow"] + x2o["Foxx_rofi"])),
     }
+    for n, v in cell.items():
+        out[n] = np.where(ok, v, out[n])
+    return out
 
 
 def ssh_gradients(ssh: np.ndarray, lat_deg: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -183,6 +210,8 @@ class SamudraOcean:
         self.ice_fraction_floor = float(opts.get("ice_fraction_floor", 0.01))
         self.ocean_albedo = float(opts.get("ocean_albedo", 0.06))
         self.sst_floor = float(opts.get("sst_floor", 271.35))
+        # cell-mean forcing from an emulated sea ice in this process, when there is one
+        self.cell_mean_forcing = _as_bool(opts.get("cell_mean_forcing", "true"))
         self.checkpoint = opts["checkpoint"]
         self._load_stepper(self.checkpoint, _as_bool(opts.get("use_ema", "true")))
         start = datetime.datetime.fromisoformat(opts["start"])
@@ -356,7 +385,9 @@ class SamudraOcean:
         if missing:
             raise ValueError(f"x2o lacks {missing}")
         x2o = {n: np.asarray(inputs[n], dtype=np.float64).reshape(NLAT, NLON) for n in X2O_FIELDS}
-        sample = forcing_sample(x2o, self.ice_fraction_floor, self.ocean_albedo)
+        ice = shared.peek("ice") if self.cell_mean_forcing else None
+        surface = getattr(ice, "surface_for_ocean", None) if ice is not None else None
+        sample = forcing_sample(x2o, self.ice_fraction_floor, self.ocean_albedo, surface)
         while lo < hi - 1e-6:
             close = self.window_start + OCEAN_DT
             seg = min(hi, close)

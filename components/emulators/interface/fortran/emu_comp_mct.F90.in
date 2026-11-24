@@ -153,16 +153,14 @@ contains
          ! every a2x field; whatever the emulator does not produce (listed above)
          ! is zero. emulatoratm prescribes deposition (EMULATORATM_AEROSOL_FILES).
 @IF_ATM@         call seq_infodata_putdata(infodata, atm_aero=.true.)
-@IF_ATM@         call seq_timemgr_EClockGetData(EClock, curr_cday=nextsw_cday)
-@IF_ATM@         call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
+@IF_ATM@         call put_nextsw_cday(EClock, infodata)
          ! Only a prognostic atmosphere gets a second init phase: every other
          ! component makes its first exports now.
 @IF_NOT_ATM@         call first_exports(EClock, x2c, c2x)
       else
          ! x2@C@ now holds the surface components' initial fields
          call first_exports(EClock, x2c, c2x)
-@IF_ATM@         call seq_timemgr_EClockGetData(EClock, curr_cday=nextsw_cday)
-@IF_ATM@         call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
+@IF_ATM@         call put_nextsw_cday(EClock, infodata)
          if (my_task == master_task) write(logunit,'(a,i9,i6)') tag//' first exports at', ymd, tod
       end if
 
@@ -213,6 +211,23 @@ contains
          call shr_sys_flush(logunit)
       end if
    end subroutine @COMP@_final_mct
+
+   !> When the surface should compute albedos for the next shortwave: at
+   !> initialization the start time on a startup, but on a continue run what
+   !> the original run's last step reported (the next step), as datm does;
+   !> otherwise the surface's albedos, and everything after, differ from the
+   !> run that was not interrupted.
+   subroutine put_nextsw_cday(EClock, infodata)
+      type(ESMF_Clock),        intent(inout) :: EClock
+      type(seq_infodata_type), intent(inout) :: infodata
+      real(R8) :: nextsw_cday
+      if (continue_run) then
+         call seq_timemgr_EClockGetData(EClock, next_cday=nextsw_cday)
+      else
+         call seq_timemgr_EClockGetData(EClock, curr_cday=nextsw_cday)
+      end if
+      call seq_infodata_putdata(infodata, nextsw_cday=nextsw_cday)
+   end subroutine put_nextsw_cday
 
    !> The first exports (on a continue run, the ones the original run exported
    !> at this time, after restoring the emulator's state)

@@ -56,7 +56,7 @@ THICKNESS_NORTH, THICKNESS_SOUTH = 2.0, 1.0  # m (CAM's prescribed ice)
 UMIN, ZREF, ZTREF, ZZSICE = 1.0, 10.0, 2.0, 0.0005
 
 X2I_FIELDS = ("Sa_z", "Sa_u", "Sa_v", "Sa_ptem", "Sa_shum", "Sa_dens", "Sa_tbot",
-              "Faxa_swvdr", "Faxa_swndr", "Faxa_swvdf", "Faxa_swndf", "Faxa_lwdn")
+              "Faxa_swvdr", "Faxa_swndr", "Faxa_swvdf", "Faxa_swndf", "Faxa_lwdn", "Faxa_rain", "Faxa_snow")
 I2X_FIELDS = ("Si_ifrac", "Si_t", "Si_tref", "Si_qref", "Si_snowh", "Si_avsdr", "Si_anidr", "Si_avsdf", "Si_anidf",
               "Faii_swnet", "Faii_sen", "Faii_lat", "Faii_lwup", "Faii_evap", "Faii_taux", "Faii_tauy",
               "Fioi_melth", "Fioi_meltw", "Fioi_salt", "Fioi_swpen", "Fioi_taux", "Fioi_tauy")
@@ -151,6 +151,8 @@ def balanced_skin_temperature(a: dict, sw_absorbed, lwdn, lat_deg) -> np.ndarray
 
 class SeaIce:
     def __init__(self, config: dict):
+        self.surface_for_ocean = None
+        shared.register("ice", self)
         self.skin = str(config.get("skin", "energy_balance"))
         if self.skin not in ("energy_balance", "prescribed"):
             raise ValueError(f"skin must be energy_balance or prescribed, not {self.skin!r}")
@@ -209,6 +211,17 @@ class SeaIce:
                 raise RuntimeError(f"sea ice export {name} has {bad} non-finite values at {self.time}; a NaN "
                                    f"survives the coupler's ifrac weighting into every component")
             view[...] = v.reshape(view.shape)
+        # What the ocean emulator needs to force Samudra with cell means (it was trained on EAM's): the
+        # atmosphere over the whole cell, which x2o only carries weighted by open water (nothing under full
+        # ice), and the ice's own surface fluxes (positive downward, per ice area).
+        swdn = (np.asarray(inputs["Faxa_swvdr"]) + inputs["Faxa_swndr"] + inputs["Faxa_swvdf"] + inputs["Faxa_swndf"])
+        self.surface_for_ocean = {
+            "ifrac": frac, "lwdn": np.asarray(inputs["Faxa_lwdn"], dtype=np.float64).copy(), "swdn": swdn,
+            "rain": np.asarray(inputs["Faxa_rain"], dtype=np.float64).copy(),
+            "snow": np.asarray(inputs["Faxa_snow"], dtype=np.float64).copy(),
+            "lat": exports["Faii_lat"], "sen": exports["Faii_sen"], "lwup": exports["Faii_lwup"],
+            "have_atm": have_atm,
+        }
         self.last_counts = {"domain": int(domain.sum()), "with_ice": int((frac > 0).sum()),
                             "no_atmosphere": int((domain & ~have_atm).sum())}
 
