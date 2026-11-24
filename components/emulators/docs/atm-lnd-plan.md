@@ -64,7 +64,7 @@ All on local branch `mahf708/emulators/atm-lnd-coupling` (never pushed). Cases v
 | Aerosol deposition | CMIP6 historical + SSP2-4.5 deposition prescribed (datm presaero variables) |
 | MOAB driver | works (F20TR-EMUATM.m2, 2 days, successful termination) |
 | Month, ACE + ELM vs ACE alone | Jan 1995 mean land TS bias -1.15 K (RMSE 2.55) vs ACE alone -0.38 K (1.76): Antarctica (-3.2 vs +0.6 K) |
-| Ocean + sea ice (WCYCL20TR-EMU) | 15 days: SST RMSE 0.52 K (persistence 0.85); ice MAE 0.013 (0.022); Arctic area 0.96, Antarctic 1.23 of truth |
+| Ocean + sea ice (WCYCL20TR-EMU) | 15 days, Samudra forced by ACE's own fluxes (`EMULATOROCN_FORCING_SOURCE=atmosphere`, as fme): SST RMSE 0.46 K (fme's own coupling 0.46, persistence 0.85); ice MAE 0.0056 (fme 0.0059); ice area within 2% of truth. With x2o forcing: SST 0.52 K. (Ice is scored from the coupler file after each 5-day stamp: the file at the stamp holds the previous window's ice. An earlier '+23% Antarctic ice' was that lag.) |
 
 Open:
 - Antarctic summer cold bias with ELM: a coupled feedback (colder ice sheet -> colder TS to ACE -> less FLDS, colder
