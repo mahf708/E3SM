@@ -287,6 +287,7 @@ contains
       integer :: ierr, tagindex, i, cid
       real(R8), allocatable :: xyz(:), values(:)
       real(R8) :: lat, lon
+      character(len=CL) :: mesh_file
       character(len=8), parameter :: dom_tags(6) = &
          [character(len=8) :: 'lat', 'lon', 'area', 'aream', 'frac', 'mask']
       character(len=8), parameter :: dom_fields(6) = &
@@ -330,8 +331,10 @@ contains
       ierr = iMOAB_DefineTagStorage(@MOAB_APPID@, trim(seq_flds_@C@2x_fields)//C_NULL_CHAR, 1, 1, tagindex)
       if (ierr /= 0) call shr_sys_abort(tag//' cannot define the export tags')
 
-      ! The coupler loads this component's cells from its domain file
-      call seq_infodata_putdata(infodata, @MOAB_MESH_KEY@=domain_file)
+      ! The coupler loads this component's cells from its domain file. The
+      ! infodata argument is CL long; a shorter actual argument is read past its end.
+      mesh_file = domain_file
+      call seq_infodata_putdata(infodata, @MOAB_MESH_KEY@=mesh_file)
    end subroutine moab_init
 
    !> Import tags -> x2@C@ (iMOAB is field-major, MCT point-major)

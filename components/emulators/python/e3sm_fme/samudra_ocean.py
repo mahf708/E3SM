@@ -325,10 +325,19 @@ class SamudraOcean:
                 if abs(t - self.start_seconds) > 1e-6:
                     raise ValueError(f"first call at {NoLeapTime.ymd_tod(t)}, but the IC is at "
                                      f"{NoLeapTime.ymd_tod(self.start_seconds)}")
-            elif abs(t - (self.last_call + self.coupling_dt)) > 1e-6:
-                raise ValueError(f"call at {NoLeapTime.ymd_tod(t)} after one at {NoLeapTime.ymd_tod(self.last_call)}:"
-                                 f" the coupler must call every {self.coupling_dt:g} s")
-            self._accumulate(t + self.interval_offset, inputs)
+                lo, hi = t + self.interval_offset, t + self.interval_offset + self.coupling_dt
+            else:
+                gap = (t - self.last_call) / self.coupling_dt
+                if gap < 1 - 1e-9 or abs(gap - round(gap)) > 1e-9 or (self.input_interval == "starting" and
+                                                                       round(gap) != 1):
+                    raise ValueError(f"call at {NoLeapTime.ymd_tod(t)} after one at "
+                                     f"{NoLeapTime.ymd_tod(self.last_call)}: not a whole number of "
+                                     f"{self.coupling_dt:g} s coupling intervals")
+                # The driver skips the ocean's first run alarm on a startup and keeps accumulating, so a call
+                # can stand for several intervals: (last call, t] when x2o describes the interval just ended.
+                lo, hi = ((self.last_call, t) if self.input_interval == "ending"
+                          else (t, t + self.coupling_dt))
+            self._accumulate(lo, hi, inputs)
             self.last_call = t
         self._export(outputs)
         self.time_seconds = t + self.coupling_dt  # set again by set_time when the host has a clock
@@ -338,32 +347,38 @@ class SamudraOcean:
             LOG.info("samudra: %d steps, %.3f s per step (mean)", len(self.step_seconds), np.mean(self.step_seconds))
 
     # ---------------------------------------------------------------- stepping
-    def _accumulate(self, lo: float, inputs: dict):
-        """Add the interval ``[lo, lo + dt)`` to the open window; step if it closes the window."""
-        if lo < self.window_start - 1e-6:
+    def _accumulate(self, lo: float, hi: float, inputs: dict):
+        """Add the interval ``(lo, hi]`` (whole coupling intervals) to the window means; step on each close."""
+        if hi <= self.window_start + 1e-6:
             return  # before the IC (the init call): nothing to integrate
+        lo = max(lo, self.window_start)
         missing = [n for n in X2O_FIELDS if n not in inputs]
         if missing:
             raise ValueError(f"x2o lacks {missing}")
         x2o = {n: np.asarray(inputs[n], dtype=np.float64).reshape(NLAT, NLON) for n in X2O_FIELDS}
         sample = forcing_sample(x2o, self.ice_fraction_floor, self.ocean_albedo)
-        for n in self.forcing_names:
-            self.sums[n] += sample[n]
-        self.n_samples += 1
-        if lo + self.coupling_dt >= self.window_start + OCEAN_DT - 1e-6:
-            if self.n_samples != self.calls_per_step:
-                raise ValueError(f"window ending {NoLeapTime.ymd_tod(self.window_start + OCEAN_DT)} has "
-                                 f"{self.n_samples} of {self.calls_per_step} coupler intervals")
-            forcing = {n: self.sums[n] / self.n_samples for n in self.forcing_names}
-            for n in CLIP_AT_ZERO:
-                if n in forcing:
-                    forcing[n] = np.maximum(forcing[n], 0.0)
-            self.step(forcing)
-            self.last_forcing = forcing
-            self.window_start += OCEAN_DT
+        while lo < hi - 1e-6:
+            close = self.window_start + OCEAN_DT
+            seg = min(hi, close)
+            weight = round((seg - lo) / self.coupling_dt)
             for n in self.forcing_names:
-                self.sums[n][...] = 0.0
-            self.n_samples = 0
+                self.sums[n] += weight * sample[n] if weight != 1 else sample[n]
+            self.n_samples += weight
+            lo = seg
+            if seg >= close - 1e-6:
+                if self.n_samples != self.calls_per_step:
+                    raise ValueError(f"window ending {NoLeapTime.ymd_tod(close)} has "
+                                     f"{self.n_samples} of {self.calls_per_step} coupler intervals")
+                forcing = {n: self.sums[n] / self.n_samples for n in self.forcing_names}
+                for n in CLIP_AT_ZERO:
+                    if n in forcing:
+                        forcing[n] = np.maximum(forcing[n], 0.0)
+                self.step(forcing)
+                self.last_forcing = forcing
+                self.window_start += OCEAN_DT
+                for n in self.forcing_names:
+                    self.sums[n][...] = 0.0
+                self.n_samples = 0
 
     def step(self, forcing: dict[str, np.ndarray]) -> dict:
         """One fme step from the held state with this window's mean forcing (numpy (nlat, nlon)), exactly as

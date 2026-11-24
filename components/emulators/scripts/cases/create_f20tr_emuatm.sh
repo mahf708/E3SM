@@ -14,11 +14,13 @@
 #   --output-root DIR      (default /pscratch/sd/m/mahf708/emu-atmlnd-data/scratch)
 #   --driver mct|moab      (default mct)
 #   --compset F20TR-EMUATM|WCYCL20TR-EMU   (default F20TR-EMUATM)
+#   --ntasks N             MPI ranks for every component (default 128: on pm-gpu that is
+#                          2 nodes; ELM's BGC needs ~4 GB per rank at 64 ranks per node)
 #   --no-build
 set -euo pipefail
 
 CASE=${1:?usage: create_f20tr_emuatm.sh CASEDIR [options]}; shift
-MACH=pm-gpu START=1995-01-01 DAYS=5 PROJECT= MEMBER_OCEAN=0 BUILD=1 DRIVER=mct COMPSET=F20TR-EMUATM
+MACH=pm-gpu START=1995-01-01 DAYS=5 PROJECT= MEMBER_OCEAN=0 BUILD=1 DRIVER=mct COMPSET=F20TR-EMUATM NTASKS=128
 OUTROOT=/pscratch/sd/m/mahf708/emu-atmlnd-data/scratch
 while [ $# -gt 0 ]; do
   case $1 in
@@ -30,6 +32,7 @@ while [ $# -gt 0 ]; do
     --output-root) OUTROOT=$2; shift ;;
     --driver) DRIVER=$2; shift ;;
     --compset) COMPSET=$2; shift ;;
+    --ntasks) NTASKS=$2; shift ;;
     --no-build) BUILD=0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -55,6 +58,7 @@ cd "$CASE"
 
 ./xmlchange RUN_STARTDATE="$START",STOP_OPTION=ndays,STOP_N="$DAYS",DOUT_S=FALSE
 ./xmlchange HIST_OPTION=nhours,HIST_N=6          # coupler history: every x2a/a2x field
+./xmlchange NTASKS="$NTASKS",ROOTPE=0            # all components on all ranks; emulators on rank 0's GPU
 DEVICE=cpu; [ "$MACH" = pm-gpu ] && DEVICE=cuda
 ./xmlchange EMULATORATM_DEVICE=$DEVICE
 [ "$COMPSET" = WCYCL20TR-EMU ] && ./xmlchange EMULATOROCN_DEVICE=$DEVICE
