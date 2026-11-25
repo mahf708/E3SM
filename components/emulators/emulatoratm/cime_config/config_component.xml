@@ -13,7 +13,7 @@
 
   <entry id="EMULATORATM_CHECKPOINT">
     <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/ace/configs/experiments/2026-10-30-e3sm-hist-v2026.10.0/runs/atm-S-blend-full-pc2/training_checkpoints/ema_ckpt_0027.tar</default_value>
+    <default_value>$EMULATOR_CHECKPOINT_DIR/atm-S-blend-full-pc2/training_checkpoints/ema_ckpt_0027.tar</default_value>
     <group>run_component_emulatoratm</group>
     <file>env_run.xml</file>
     <desc>fme training checkpoint of the atmosphere (ACE). Default: P1 (ACE-WS20, epoch 27).</desc>
@@ -21,7 +21,7 @@
 
   <entry id="EMULATORATM_IC_FILE">
     <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.eam.h0.{year}-{month}.nc</default_value>
+    <default_value>$EMULATOR_MEMBER_DIR/v3.LR.historical_0101.aigo.eam.h0.{year}-{month}.nc</default_value>
     <group>run_component_emulatoratm</group>
     <file>env_run.xml</file>
     <desc>File with the atmosphere's initial condition at RUN_STARTDATE/START_TOD
@@ -31,7 +31,7 @@
 
   <entry id="EMULATORATM_CO2_FILE">
     <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/emu-atmlnd-data/co2vmr_v3.LR.historical_0101.nc</default_value>
+    <default_value>$EMULATOR_DATA_DIR/co2vmr_v3.LR.historical_0101.nc</default_value>
     <group>run_component_emulatoratm</group>
     <file>env_run.xml</file>
     <desc>co2vmr(time), mol/mol: the atmosphere's CO2 input, also exported to the

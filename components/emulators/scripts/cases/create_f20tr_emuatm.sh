@@ -17,11 +17,15 @@
 #   --ntasks N             MPI ranks for every component (default 128: on pm-gpu that is
 #                          2 nodes; ELM's BGC needs ~4 GB per rank at 64 ranks per node)
 #   --no-build
+#
+# Site-specific locations come from the case variables EMULATOR_MEMBER_DIR, EMULATOR_DATA_DIR and
+# EMULATOR_INPUTDATA (docs/PORTING.md); environment variables of the same names override them.
+# EMULATOR_PYTHON (a python with xarray) generates the member ocean file; EMULATOR_OUTPUT_ROOT sets --output-root.
 set -euo pipefail
 
 CASE=${1:?usage: create_f20tr_emuatm.sh CASEDIR [options]}; shift
 MACH=pm-gpu START=1995-01-01 DAYS=5 PROJECT= MEMBER_OCEAN=0 BUILD=1 DRIVER=mct COMPSET=F20TR-EMUATM NTASKS=128
-OUTROOT=/pscratch/sd/m/mahf708/emu-atmlnd-data/scratch
+OUTROOT=${EMULATOR_OUTPUT_ROOT:-/pscratch/sd/m/mahf708/emu-atmlnd-data/scratch}
 while [ $# -gt 0 ]; do
   case $1 in
     --mach) MACH=$2; shift ;;
@@ -41,8 +45,6 @@ done
 [ -z "$PROJECT" ] && { [ "$MACH" = pm-gpu ] && PROJECT=e3sm_g || PROJECT=e3sm; }
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
-MEMBER=/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run
-DATA=/pscratch/sd/m/mahf708/emu-atmlnd-data
 EMULATOR_PYTHON=${EMULATOR_PYTHON:-/pscratch/sd/m/mahf708/ace/.venv/bin/python}
 
 case $COMPSET in
@@ -55,6 +57,12 @@ esac
   --res "$RES" --mach "$MACH" --compiler gnu --project "$PROJECT" \
   --driver "$DRIVER" --output-root "$OUTROOT"
 cd "$CASE"
+for v in EMULATOR_MEMBER_DIR EMULATOR_DATA_DIR EMULATOR_INPUTDATA; do
+  [ -n "${!v:-}" ] && ./xmlchange "$v=${!v}"
+done
+MEMBER=$(./xmlquery --value EMULATOR_MEMBER_DIR)
+DATA=$(./xmlquery --value EMULATOR_DATA_DIR)
+INPUTDATA=$(./xmlquery --value EMULATOR_INPUTDATA)
 
 ./xmlchange RUN_STARTDATE="$START",STOP_OPTION=ndays,STOP_N="$DAYS",DOUT_S=FALSE
 ./xmlchange HIST_OPTION=nhours,HIST_N=6          # coupler history: every x2a/a2x field
@@ -104,7 +112,7 @@ if [ "$MEMBER_OCEAN" = 1 ]; then
       "$MEMBER/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDerivedFields5D.{year}-*.remapped.nc" \
       "$MEMBER/v3.LR.historical_0101.aigo.mpassi.hist.am.fmeSeaiceDerivedFields5D.{year}-*.remapped.nc"
   fi
-  ./xmlchange SSTICE_DATA_FILENAME="$SST",SSTICE_GRID_FILENAME="$DATA/inputdata/share/domains/domain.ocn.gauss180x360_IcoswISC30E3r5.20261123.nc"
+  ./xmlchange SSTICE_DATA_FILENAME="$SST",SSTICE_GRID_FILENAME="$INPUTDATA/share/domains/domain.ocn.gauss180x360_IcoswISC30E3r5.20261123.nc"
   ./xmlchange SSTICE_YEAR_ALIGN=$Y0,SSTICE_YEAR_START=$Y0,SSTICE_YEAR_END=$Y1
 fi
 

@@ -294,6 +294,43 @@
     </desc>
   </entry>
 
+  <!-- Where emulated components find their data. Every site-specific location is one of these four;
+       see components/emulators/docs/PORTING.md. (Development defaults: Perlmutter scratch.) -->
+  <entry id="EMULATOR_INPUTDATA">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/emu-atmlnd-data/inputdata</default_value>
+    <group>run_din</group>
+    <file>env_run.xml</file>
+    <desc>Root of the emulator grids' domain files and maps, laid out as DIN_LOC_ROOT (share/domains,
+      cpl/gridmaps). Set to $DIN_LOC_ROOT once those files are staged in inputdata.</desc>
+  </entry>
+
+  <entry id="EMULATOR_DATA_DIR">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/emu-atmlnd-data</default_value>
+    <group>run_din</group>
+    <file>env_run.xml</file>
+    <desc>Emulator forcing derived from the training member: CO2 series, land fraction (landfrac5d/),
+      prescribed member SST and ice (member-ocean/).</desc>
+  </entry>
+
+  <entry id="EMULATOR_MEMBER_DIR">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run</default_value>
+    <group>run_din</group>
+    <file>env_run.xml</file>
+    <desc>Run directory of the E3SM member the emulators were trained on: initial conditions
+      (eam.h0, mpaso/mpassi 5-day files, elm.r) and the truth runs are scored against.</desc>
+  </entry>
+
+  <entry id="EMULATOR_CHECKPOINT_DIR">
+    <type>char</type>
+    <default_value>/pscratch/sd/m/mahf708/ace/configs/experiments/2026-10-30-e3sm-hist-v2026.10.0/runs</default_value>
+    <group>run_din</group>
+    <file>env_run.xml</file>
+    <desc>Directory holding the emulators' training runs (each with training_checkpoints/).</desc>
+  </entry>
+
   <!-- Emulated components (components/emulators): the Python environment
        their models run in, shared by every emulated component of a case. -->
   <entry id="EMULATOR_PYTHON_VENV">

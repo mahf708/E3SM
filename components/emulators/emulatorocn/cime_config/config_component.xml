@@ -13,7 +13,7 @@
 
   <entry id="EMULATOROCN_CHECKPOINT">
     <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/ace/configs/experiments/2026-10-30-e3sm-hist-v2026.10.0/runs/ocn-L-noflus-noshf-fsds-ohc-exp250-stoch-l50/training_checkpoints/ema_ckpt_0050.tar</default_value>
+    <default_value>$EMULATOR_CHECKPOINT_DIR/ocn-L-noflus-noshf-fsds-ohc-exp250-stoch-l50/training_checkpoints/ema_ckpt_0050.tar</default_value>
     <group>run_component_emulatorocn</group>
     <file>env_run.xml</file>
     <desc>fme training checkpoint of the ocean (Samudra). Default: the stochastic ocean paired with ACE P1.</desc>
@@ -21,7 +21,7 @@
 
   <entry id="EMULATOROCN_IC_FILES">
     <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDepthCoarsening5D.{year}-{month}.remapped.nc,/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDerivedFields5D.{year}-{month}.remapped.nc,/pscratch/sd/m/mahf708/v3.LR.historical_0101.aigo/run/v3.LR.historical_0101.aigo.mpassi.hist.am.fmeSeaiceDerivedFields5D.{year}-{month}.remapped.nc</default_value>
+    <default_value>$EMULATOR_MEMBER_DIR/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDepthCoarsening5D.{year}-{month}.remapped.nc,$EMULATOR_MEMBER_DIR/v3.LR.historical_0101.aigo.mpaso.hist.am.fmeDerivedFields5D.{year}-{month}.remapped.nc,$EMULATOR_MEMBER_DIR/v3.LR.historical_0101.aigo.mpassi.hist.am.fmeSeaiceDerivedFields5D.{year}-{month}.remapped.nc</default_value>
     <group>run_component_emulatorocn</group>
     <file>env_run.xml</file>
     <desc>Comma-separated files holding the ocean's initial condition at RUN_STARTDATE (a 5-day window
@@ -31,7 +31,7 @@
 
   <entry id="EMULATOROCN_STATIC_FILE">
     <type>char</type>
-    <default_value>/pscratch/sd/m/mahf708/e3sm-hist-inputs/landfrac5d/landfrac5d.{year}.nc</default_value>
+    <default_value>$EMULATOR_DATA_DIR/landfrac5d/landfrac5d.{year}.nc</default_value>
     <group>run_component_emulatorocn</group>
     <file>env_run.xml</file>
     <desc>netCDF with LANDFRAC and sea_surface_fraction, the ocean's static inputs.</desc>
