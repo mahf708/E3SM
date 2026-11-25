@@ -70,6 +70,9 @@ def buildnml(case, caseroot, compname):
             "--reference-height", opt("EMULATORATM_REFERENCE_HEIGHT", "10.0"),
             "--land-ts", opt("EMULATORATM_LAND_TS", "coupler"),
             "--sw-partition", opt("EMULATORATM_SW_PARTITION", "datm")]
+    replay = case.get_value("EMULATORATM_REPLAY")
+    if replay:
+        cmd += ["--replay", replay]
     device = case.get_value("EMULATORATM_DEVICE")
     if device:
         cmd += ["--device", device]

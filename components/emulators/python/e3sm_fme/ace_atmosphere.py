@@ -106,6 +106,11 @@ class AceAtmosphere:
         self._load_co2(opts.get("co2_file"))
         self.insolation = Insolation(Orbit.for_year(int(opts.get("orbit_year", 1990))),
                                      self.lat2d, self.lon2d, s0=float(opts.get("solar_constant", 1360.57)))
+        # replay: instead of stepping ACE, take each window's states and mean fluxes from E3SM's own 6-hourly output
+        # (a file pattern with {year} and {month}, the training data's eam.h0 files). Everything downstream (surface
+        # exports, diurnal shortwave, band split, aerosols, CO2) is unchanged, so a replay run isolates ACE's forcing.
+        self.replay = str(opts.get("replay", "") or "")
+        self._replay_cache: dict = {}
         self.land_ts = str(opts.get("land_ts", "coupler"))
         if self.land_ts not in ("coupler", "self"):
             raise ValueError(f"land_ts must be coupler or self, not {self.land_ts!r}")
@@ -247,6 +252,36 @@ class AceAtmosphere:
         if state["rng_cuda"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all([s.cpu() for s in state["rng_cuda"]])
 
+    # ---------------------------------------------------------------- replay of E3SM's own atmosphere
+    REPLAY_RENAME = {"PRECT": "surface_precipitation_rate", "PRECST": "frozen_precipitation_rate"}
+    REPLAY_SCALE = {"surface_precipitation_rate": 1000.0, "frozen_precipitation_rate": 1000.0}  # m/s -> kg/m2/s
+
+    def _replay_record(self, t: float) -> dict:
+        """E3SM's record stamped at ``t`` (seconds): instantaneous state, and fluxes averaged over the 6 h ending
+        there, renamed and scaled as fme's training config does."""
+        import xarray as xr
+
+        ymd, tod = NoLeapTime.ymd_tod(t)
+        year, month = ymd // 10000, ymd // 100 % 100  # a month's file runs from 00Z on the 1st to 18Z on the last day
+        key = (year, month)
+        if key not in self._replay_cache:
+            path = self.replay.replace("{year}", f"{year:04d}").replace("{month}", f"{month:02d}")
+            ds = xr.open_dataset(path, decode_times=True, use_cftime=True)
+            stamps = {NoLeapTime.seconds(*ymd_tod(datetime.datetime(x.year, x.month, x.day, x.hour, x.minute))): i
+                      for i, x in enumerate(ds.time.values)}
+            self._replay_cache = {key: (ds, stamps)}  # one month at a time
+        ds, stamps = self._replay_cache[key]
+        if t not in stamps:
+            raise ValueError(f"replay: no record at {ymd} {tod} in {year:04d}-{month:02d}")
+        rec = ds.isel(time=stamps[t])
+        names = set(self.prognostic_names) | set(FLUX_NAMES) | {"PRECT", "PRECST"}
+        out = {}
+        for n in names:
+            if n in rec:
+                m = self.REPLAY_RENAME.get(n, n)
+                out[m] = np.nan_to_num(rec[n].values.astype(np.float64)) * self.REPLAY_SCALE.get(m, 1.0)
+        return out
+
     # ---------------------------------------------------------------- for an emulated ocean in this process
     def window_fluxes(self, t: float) -> dict | None:
         """ACE's window-mean fluxes over the 6 h window containing the instant just after ``t`` (seconds), or None
@@ -294,9 +329,13 @@ class AceAtmosphere:
                                                             offset_seconds=SOLIN_OFFSET)
         if "global_mean_co2" in self.input_names:
             forcing_next["global_mean_co2"] = np.full_like(self.phis, self.co2(t + ACE_DT))
-        out = self.step(state, forcing_now, forcing_next)
+        if self.replay:
+            lo, out = self._replay_record(t), self._replay_record(t + ACE_DT)
+            state = {n: lo[n] for n in state if n in lo} | {n: v for n, v in state.items() if n not in lo}
+        else:
+            out = self.step(state, forcing_now, forcing_next)
         self.state_lo = state
-        self.state_hi = {n: out[n] for n in self.prognostic_names}
+        self.state_hi = {n: out[n] if n in out else state[n] for n in self.prognostic_names}
         self.fluxes = {n: out[n] for n in FLUX_NAMES if n in out}
         self.solin_toa = forcing_next["SOLIN"]  # the window-mean TOA insolation ACE's fluxes belong to
         self.diagnostics = out

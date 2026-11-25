@@ -41,6 +41,8 @@ def main(argv=None):
     p.add_argument("--reference-height", default="10")
     p.add_argument("--land-ts", default="coupler", choices=("coupler", "self"))
     p.add_argument("--sw-partition", default="datm", choices=("datm", "erbs"))
+    p.add_argument("--replay", default="", help="E3SM eam.h0 file pattern ({year}, {month}): replay it instead of "
+                   "stepping ACE (diagnostic: the same coupling forced by E3SM's own atmosphere)")
     p.add_argument("--diagnostics", nargs="*", default=[],
                    help="ACE outputs to export under their own names (to cpl7 history or tests)")
     a = p.parse_args(argv)
@@ -70,6 +72,8 @@ def main(argv=None):
     options["reference_height"] = a.reference_height
     options["land_ts"] = a.land_ts
     options["sw_partition"] = a.sw_partition
+    if a.replay:
+        options["replay"] = a.replay
     atm = EmulatorConfig(name=a.name, model=Model(backend="python", path=a.checkpoint, options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
     cpl7 = EmulatorConfig(name="cpl7", model=Model(backend="stub"), dimensions=column,

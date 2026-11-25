@@ -86,6 +86,15 @@
       fractions, or direct/diffuse from the clearness index (Erbs et al. 1982).</desc>
   </entry>
 
+  <entry id="EMULATORATM_REPLAY">
+    <type>char</type>
+    <default_value></default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Diagnostic. If set, an eam.h0 file pattern ({year}, {month}): the component replays E3SM's own 6-hourly
+      atmosphere instead of stepping ACE, through the same surface exports, so a run isolates ACE's forcing.</desc>
+  </entry>
+
   <entry id="EMULATORATM_DEVICE">
     <type>char</type>
     <valid_values>,cuda,cpu</valid_values>
