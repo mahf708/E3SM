@@ -57,12 +57,14 @@
   <entry id="EMULATOROCN_FORCING_SOURCE">
     <type>char</type>
     <valid_values>coupler,atmosphere</valid_values>
-    <default_value>coupler</default_value>
+    <default_value>atmosphere</default_value>
     <group>run_component_emulatorocn</group>
     <file>env_run.xml</file>
     <desc>Where Samudra's forcing comes from. coupler: the x2o fields (cell means with an emulated sea ice).
     atmosphere: the emulated atmosphere's own window-mean predictions, as fme's coupled stepper forces Samudra
-    (needs ACE on the same root rank).</desc>
+    (needs ACE on the same root rank). Default atmosphere: it matches fme's own coupling over 15 days and ran
+    a year without drift, where coupler forcing ran away at single cells after seven months (WCYCL20TR-EMU y1/y2,
+    1995).</desc>
   </entry>
 
   <description>
