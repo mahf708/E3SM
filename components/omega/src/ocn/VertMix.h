@@ -521,6 +521,17 @@ class VertMix {
    static void init();
 
    /// Apply implicit vertical mixing to velocities and tracers
+   /// Smoothed gradient Richardson number of the given velocity and N2,
+   /// with the kernels computeVertMix uses, written to the caller's arrays
+   /// (Ri and RiSmoothed on [NCellsSize, NVertLayersP1], TangVelWork on
+   /// [NEdgesSize, NVertLayers]). Members and mixing coefficients are not
+   /// touched, so a caller can have Ri of the current state at any time.
+   void computeGradRichNumSmoothed(const Array2DReal &NormalVelocity,
+                                   const Array2DReal &BruntVaisalaFreqSq,
+                                   const Array2DReal &TangVelWork,
+                                   const Array2DReal &Ri,
+                                   const Array2DReal &RiSmoothed) const;
+
    void VertMixImplicit(OceanState *State, AuxiliaryState *AuxState,
                         Array3DReal &TracerArray, int NTracers, int TimeLevel);
 

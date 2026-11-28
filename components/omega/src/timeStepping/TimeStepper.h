@@ -398,8 +398,9 @@ class TimeStepper {
    /// Compute KPP boundary layer depth, mixing coefficients and non-local
    /// flux once for the current time step. Must be called before the first
    /// tendency evaluation of the step so that every stage and the end-of-step
-   /// implicit mixing share the same KPP fields.
-   void
+   /// implicit mixing share the same KPP fields. Returns false if nothing was
+   /// computed (KPP disabled, or both vertical-mixing tendencies off).
+   bool
    updateKPPFields(OceanState *State,   ///< [in] model state
                    int TracerTimeLevel, ///< [in] tracer time level
                    int ThickTimeLevel,  ///< [in] pseudo-thickness time level

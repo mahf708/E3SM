@@ -1050,21 +1050,23 @@ void TimeStepper::finalizeTracersUpdate(const Array3DReal &NextTracers,
 
 //------------------------------------------------------------------------------
 // Compute KPP fields once per time step, before any tendency evaluation.
-void TimeStepper::updateKPPFields(OceanState *State, int TracerTimeLevel,
+// Returns true if the fields were computed for this step.
+bool TimeStepper::updateKPPFields(OceanState *State, int TracerTimeLevel,
                                   int ThickTimeLevel, int VelTimeLevel) const {
 
    if (!Tend->VelVertMixTendencyEnable && !Tend->TracerVertMixTendencyEnable)
-      return;
+      return false;
 
    KPPMix *KPPInstance = KPPMix::getInstance();
    if (!KPPInstance || !KPPInstance->Enabled)
-      return;
+      return false;
 
    Array3DReal CurTracerArray = Tracers::getAll(TracerTimeLevel);
    const bool UseTracerForcing =
        Tend->SfcTracerForcing.Enabled || Tend->KPPNonLocalTracerFlux.Enabled;
    KPPInstance->computeKPPFields(State, CurTracerArray, ThickTimeLevel,
                                  VelTimeLevel, UseTracerForcing);
+   return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1118,10 +1120,15 @@ void TimeStepper::prepareNextStep(OceanState *State,
 
    validateOceanState(State, AuxState, VertCoord::getDefault(), CurLevel);
 
-   updateKPPFields(State, CurLevel, CurLevel, CurLevel);
+   const bool KPPFieldsCurrent =
+       updateKPPFields(State, CurLevel, CurLevel, CurLevel);
 
-   // Nonlocal tracer flux from the named hook, held fixed over the step
-   Tend->HookNonLocal.update(CurTracerArray);
+   // Nonlocal tracer flux from the named hook, held fixed over the step.
+   // Its inputs are those of the state this step starts from: N2 from the
+   // computeAll above, Ri computed by the hook's adapter from that state,
+   // and KPP's surface buoyancy flux only if KPP just computed it.
+   Tend->HookNonLocal.update(State, CurTracerArray, CurLevel,
+                             KPPFieldsCurrent);
 }
 
 } // namespace OMEGA

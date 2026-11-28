@@ -34,6 +34,8 @@ class NamedHook;
 
 namespace OMEGA {
 
+class OceanState;
+
 class HookNonLocalFlux {
  public:
    enum class HookMode { Off, Shadow, Replace };
@@ -45,7 +47,19 @@ class HookNonLocalFlux {
    Array2DReal FluxTemp;
    Array2DReal FluxSalt;
 
+   /// Smoothed gradient Richardson number of the state update() was given,
+   /// computed here with VertMix's kernels (not VertMix's own array, which
+   /// dates from the last implicit-mixing call). Not allocated when off.
+   Array2DReal GradRichNumSmoothed;
+
+   /// The site and version this adapter was written for
+   static constexpr const char *SiteKey = "omega.vmix.nonlocal_flux@1";
+
+   /// Throws std::runtime_error unless ContractKey is SiteKey
+   static void requireSite(const std::string &ContractKey);
+
    I8 NCalls     = 0; ///< number of calls of the package
+   I8 NNoSfcFlux = 0; ///< calls of update() without a surface buoyancy flux
    I8 NFallbacks = 0; ///< calls rejected by the runtime's checks (J = 0)
    I8 NLimited   = 0; ///< package fluxes zeroed by the host limiter
 
@@ -69,10 +83,14 @@ class HookNonLocalFlux {
    /// Site, version, mode, package and its checksum, for logs and metadata
    std::string provenance() const;
 
-   /// Computes FluxTemp and FluxSalt from the current state, taking N2 from
-   /// Eos, the Richardson number from VertMix and the surface buoyancy flux
-   /// from KPPMix. Does nothing when the mode is off.
-   void update(const Array3DReal &TracerArray);
+   /// Computes FluxTemp and FluxSalt from the state at VelTimeLevel and its
+   /// tracers. N2 is Eos's (the caller has just run AuxState->computeAll on
+   /// this state). The Richardson number is computed here from this state.
+   /// The surface buoyancy flux is KPPMix's if KPPFieldsCurrent says KPP
+   /// computed it for this state; otherwise 0 is sent and NNoSfcFlux counts
+   /// the call. Does nothing when the mode is off.
+   void update(const OceanState *State, const Array3DReal &TracerArray,
+               int VelTimeLevel, bool KPPFieldsCurrent);
 
    /// Gather, run the package, limit and scatter. Interface arrays have
    /// NVertLayersP1 levels. SfcBuoyFluxDown is positive into the ocean, as
@@ -87,6 +105,8 @@ class HookNonLocalFlux {
    const HorzMesh *Mesh    = nullptr;
    const VertCoord *VCoord = nullptr;
    std::unique_ptr<e3sm::hooks::NamedHook> Hook;
+   Array2DReal GradRichNumWork; ///< unsmoothed Ri (work array)
+   Array2DReal TangVelWork;     ///< tangential velocity (work array)
 
    void defineFields();
 };

@@ -12,10 +12,13 @@
 #include "GlobalConstants.h"
 #include "KPPMix.h"
 #include "Logging.h"
+#include "OceanState.h"
 #include "OmegaKokkos.h"
 #include "Pacer.h"
 #include "Tracers.h"
 #include "VertMix.h"
+
+#include <stdexcept>
 
 #ifdef OMEGA_ENABLE_HOOKS
 #include "named_hook.hpp"
@@ -77,9 +80,12 @@ void HookNonLocalFlux::init(const std::string &ModeStr,
    Mesh   = InMesh;
    VCoord = InVCoord;
    Hook.reset();
-   FluxTemp = Array2DReal();
-   FluxSalt = Array2DReal();
-   NCalls = NFallbacks = NLimited = 0;
+   FluxTemp            = Array2DReal();
+   FluxSalt            = Array2DReal();
+   GradRichNumSmoothed = Array2DReal();
+   GradRichNumWork     = Array2DReal();
+   TangVelWork         = Array2DReal();
+   NCalls = NNoSfcFlux = NFallbacks = NLimited = 0;
 
    if (ModeStr == "off") {
       Mode = HookMode::Off;
@@ -98,6 +104,10 @@ void HookNonLocalFlux::init(const std::string &ModeStr,
       Hook = std::make_unique<e3sm::hooks::NamedHook>(
           ContractPath,
           e3sm::hooks::HookOptions{ModeStr, Package, OnError, PythonPath});
+      // The gather and the commit below are written for one site and one
+      // version; a contract file for anything else must not get this far.
+      // (To be replaced by HookOptions::expect when the runtime has it.)
+      requireSite(Hook->contract().key());
    } catch (const std::exception &Ex) {
       ABORT_ERROR("HookNonLocalFlux: {}", Ex.what());
    }
@@ -107,6 +117,12 @@ void HookNonLocalFlux::init(const std::string &ModeStr,
                           VCoord->NVertLayersP1);
    FluxSalt = Array2DReal("HookNonLocalFluxSalt", Mesh->NCellsSize,
                           VCoord->NVertLayersP1);
+   GradRichNumSmoothed = Array2DReal("HookGradRichNumSmoothed",
+                                     Mesh->NCellsSize, VCoord->NVertLayersP1);
+   GradRichNumWork     = Array2DReal("HookGradRichNumWork", Mesh->NCellsSize,
+                                     VCoord->NVertLayersP1);
+   TangVelWork =
+       Array2DReal("HookTangVelWork", Mesh->NEdgesSize, VCoord->NVertLayers);
    defineFields();
    LOG_INFO("HookNonLocalFlux: {}", provenance());
 #else
@@ -114,6 +130,13 @@ void HookNonLocalFlux::init(const std::string &ModeStr,
                "OMEGA_ENABLE_HOOKS",
                ModeStr);
 #endif
+}
+
+//------------------------------------------------------------------------------
+void HookNonLocalFlux::requireSite(const std::string &ContractKey) {
+   if (ContractKey != SiteKey)
+      throw std::runtime_error("contract is for " + ContractKey +
+                               " but this adapter implements " + SiteKey);
 }
 
 //------------------------------------------------------------------------------
@@ -149,26 +172,48 @@ void HookNonLocalFlux::defineFields() {
 }
 
 //------------------------------------------------------------------------------
-void HookNonLocalFlux::update(const Array3DReal &TracerArray) {
+void HookNonLocalFlux::update(const OceanState *State,
+                              const Array3DReal &TracerArray, int VelTimeLevel,
+                              bool KPPFieldsCurrent) {
    if (!active())
       return;
 
    const Eos *EqState  = Eos::getInstance();
    const VertMix *VMix = VertMix::getInstance();
-   OMEGA_REQUIRE(EqState && VMix, "HookNonLocalFlux needs Eos and VertMix");
+   OMEGA_REQUIRE(State && EqState && VMix,
+                 "HookNonLocalFlux needs OceanState, Eos and VertMix");
 
-   // KPP owns the only surface buoyancy flux Omega computes
+   // Richardson number of this state. VertMix's own GradRichNumSmoothed is
+   // not used: it is computed inside the implicit-mixing call, so here it
+   // would be that of the pre-mixing state of the previous step (and not
+   // computed at all on the first step, or with implicit mixing off).
+   Pacer::start("Hook:NonLocalFlux:richardson", 2);
+   VMix->computeGradRichNumSmoothed(State->getNormalVelocity(VelTimeLevel),
+                                    EqState->BruntVaisalaFreqSq, TangVelWork,
+                                    GradRichNumWork, GradRichNumSmoothed);
+   Pacer::stop("Hook:NonLocalFlux:richardson", 2);
+
+   // KPP owns the only surface buoyancy flux Omega computes, and computes
+   // it only when it is enabled and a vertical-mixing tendency is on. If it
+   // did not compute it for this state, the array is stale or was never
+   // filled: send 0 (the contract says so) and count the call.
    Array1DReal SfcBuoyFluxDown;
    const KPPMix *KPP = KPPMix::getInstance();
-   if (KPP && KPP->Enabled)
+   if (KPPFieldsCurrent && KPP && KPP->Enabled) {
       SfcBuoyFluxDown = KPP->SurfaceBuoyancyFlux;
+   } else {
+      if (NNoSfcFlux == 0)
+         LOG_WARN("HookNonLocalFlux: KPP did not compute a surface buoyancy "
+                  "flux for this step; the package gets 0");
+      ++NNoSfcFlux;
+   }
 
    const Array2DReal Temp = Kokkos::subview(TracerArray, Tracers::IndxTemp,
                                             Kokkos::ALL, Kokkos::ALL);
    const Array2DReal Salt = Kokkos::subview(TracerArray, Tracers::IndxSalt,
                                             Kokkos::ALL, Kokkos::ALL);
 
-   compute(Temp, Salt, EqState->BruntVaisalaFreqSq, VMix->GradRichNumSmoothed,
+   compute(Temp, Salt, EqState->BruntVaisalaFreqSq, GradRichNumSmoothed,
            SfcBuoyFluxDown, VMix->ComputeVertMixShear.ShearRiCrit);
 }
 

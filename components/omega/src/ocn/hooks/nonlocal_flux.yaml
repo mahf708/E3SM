@@ -25,8 +25,8 @@ inputs:
   dTdz:    {units: degC m-1,     where: interface, doc: Conservative temperature gradient}
   dSdz:    {units: g kg-1 m-1,   where: interface, doc: Absolute salinity gradient}
   drhodz:  {units: kg m-4,       where: interface, doc: Potential density gradient -rho0 N2 / g (EOS-consistent)}
-  Ri:      {units: "1",          where: interface, doc: Gradient Richardson number of the host's shear closure}
-  surface_buoyancy_flux: {units: m2 s-3, where: interface, doc: Surface w'b' of the column on every interface; positive is upward (ocean loses buoyancy)}
+  Ri:      {units: "1",          where: interface, doc: "Smoothed gradient Richardson number of the same state as the gradients, from the kernels of the host's shear closure"}
+  surface_buoyancy_flux: {units: m2 s-3, where: interface, doc: Surface w'b' of the column on every interface; positive is upward (ocean loses buoyancy). 0 if the host did not compute one for this step (KPP disabled or vertical mixing off)}
   wet:     {units: "1",          where: interface, doc: 1 from the sea surface to the sea floor of the column; else 0}
 params:
   ncell:   {units: "1", doc: number of columns in the batch}
