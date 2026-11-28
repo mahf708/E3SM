@@ -1,0 +1,5 @@
+# p3.warm_rain in replace mode with a USER package given by the environment (outside E3SM,
+# as packages are meant to be): EAMXX_P3_HOOK_PACKAGE=/path/to/package
+. "$CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh"
+if [ -z "$EAMXX_P3_HOOK_PACKAGE" ]; then echo "ERROR: p3_hook_userpkg needs EAMXX_P3_HOOK_PACKAGE" >&2; exit 1; fi
+p3_hook replace "$EAMXX_P3_HOOK_PACKAGE"
