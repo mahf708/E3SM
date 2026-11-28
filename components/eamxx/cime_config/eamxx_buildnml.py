@@ -28,7 +28,7 @@ sys.path.append(os.path.join(_CIMEROOT, "CIME", "Tools"))
 
 # Cime imports
 from standard_script_setup import * # pylint: disable=wildcard-import
-from CIME.utils import expect, safe_copy, SharedArea
+from CIME.utils import expect, safe_copy, SharedArea, run_cmd
 from CIME.test_status import TestStatus, RUN_PHASE
 
 logger = logging.getLogger(__name__) # pylint: disable=undefined-variable
@@ -1498,3 +1498,60 @@ def archive_case_docs(caseroot):
                 if src.exists():
                     dst = caseroot / 'CaseDocs' / f
                     safe_copy(src,dst)
+
+
+###############################################################################
+def check_named_hooks(case, rundir):
+###############################################################################
+    """
+    Named hooks (RFC 0001): for every active hook in scream_input.yaml, check its
+    package against the site's contract with hookcheck (names, units, checksums,
+    reference outputs) at case setup. A failing package stops the setup.
+
+    hookcheck needs a python with numpy, pyyaml and netCDF4: the one EAMxx embeds
+    (EAMXX_INFERENCE_PYTHON, or Python3_EXECUTABLE in SCREAM_CMAKE_OPTIONS).
+    """
+    import subprocess
+    srcroot = case.get_value("SRCROOT")
+    hooks_dirs = {  # site -> (contract dir, file per version), for EAMxx's sites
+        ("p3", "warm_rain"): (os.path.join(srcroot, "components/eamxx/src/physics/p3/hooks"),
+                              {1: "warm_rain.yaml", 2: "warm_rain_v2.yaml"}),
+    }
+    with open(os.path.join(rundir, "data", "scream_input.yaml")) as fd:
+        cfg = yaml.safe_load(fd)
+    procs = cfg or {}   # walk everything: process parameters may be nested
+
+    def walk(d):  # every (process name, hooks dict), at any nesting depth
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if isinstance(v, dict) and isinstance(v.get("hooks"), dict):
+                    yield k, v["hooks"]
+                yield from walk(v)
+    active = []
+    for proc, hooks in walk(procs):
+        for site, h in hooks.items():
+            mode = str(h.get("mode", "off"))
+            if mode in ("off", "False", "false"):
+                continue
+            key = (proc, site)
+            expect(key in hooks_dirs, "Named hook {}.{} is on, but EAMxx knows no contract for it".format(proc, site))
+            d, files = hooks_dirs[key]
+            version = int(h.get("version", 1))
+            expect(version in files, "Named hook {}.{}: no contract version {}".format(proc, site, version))
+            active.append((proc + "." + site, os.path.join(d, files[version]), h.get("package", "")))
+    if not active:
+        return
+
+    py = os.environ.get("EAMXX_INFERENCE_PYTHON", "")
+    if not py:
+        opts = (case.get_value("SCREAM_CMAKE_OPTIONS") or "").split()
+        if "Python3_EXECUTABLE" in opts:
+            py = opts[opts.index("Python3_EXECUTABLE") + 1]
+    hookcheck = os.path.join(srcroot, "components/emulators/hooks/tools/hookcheck.py")
+    if not py:
+        logger.warning("Named hooks are on but no python is known (EAMXX_INFERENCE_PYTHON): hookcheck NOT run")
+        return
+    for site, contract, package in active:
+        stat, out, err = run_cmd("{} {} {} {}".format(py, hookcheck, contract, package))
+        expect(stat == 0, "hookcheck failed for named hook {} (package {}):\n{}\n{}".format(site, package, out, err))
+        logger.info("hookcheck passed for named hook {}: {}".format(site, out.splitlines()[-2] if out else ""))

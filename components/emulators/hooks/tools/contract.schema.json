@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Named-hook contract (RFC 0001, v1 draft)",
+  "type": "object",
+  "required": [
+    "site",
+    "version",
+    "outputs",
+    "host"
+  ],
+  "properties": {
+    "site": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "owner": {
+      "type": "string"
+    },
+    "doc": {
+      "type": "string"
+    },
+    "granularity": {
+      "enum": [
+        "pointwise",
+        "column",
+        "patch"
+      ]
+    },
+    "batch": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "vertical": {
+      "enum": [
+        "top_down",
+        "bottom_up"
+      ]
+    },
+    "call": {
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string"
+        },
+        "per": {
+          "type": "string"
+        },
+        "calls_per_step": {
+          "type": "string",
+          "description": "e.g. '1', 'up to 85 (canopy iteration)'"
+        }
+      }
+    },
+    "inputs": {
+      "$ref": "#/$defs/fields"
+    },
+    "params": {
+      "$ref": "#/$defs/fields"
+    },
+    "outputs": {
+      "$ref": "#/$defs/fields"
+    },
+    "masks": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "doc": {
+            "type": "string"
+          },
+          "dims": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": [
+        "commits"
+      ],
+      "properties": {
+        "commits": {
+          "type": "string",
+          "description": "the formula the host applies in replace mode"
+        },
+        "stays_native": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modifies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "where_mask_false": {
+          "type": "string"
+        },
+        "on_fallback": {
+          "type": "string"
+        },
+        "limiters": {},
+        "conserves": {
+          "type": "array"
+        },
+        "options": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "fields": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "units"
+        ],
+        "properties": {
+          "units": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "where": {
+            "enum": [
+              "midpoint",
+              "interface",
+              "cell",
+              "edge",
+              "patch"
+            ]
+          },
+          "doc": {
+            "type": "string"
+          },
+          "dims": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "named dims of this field, slowest first (each must be in batch); default: batch"
+          }
+        }
+      }
+    }
+  }
+}

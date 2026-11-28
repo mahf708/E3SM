@@ -129,6 +129,22 @@ void P3Microphysics::init_warm_rain_emulator ()
   rates.use_rain            = view_2d("p3_emu_use_rain",            m_num_cols, nk_pack);
 
   m_atm_logger->info("[P3Microphysics] Named hook: " + emu->hook.provenance());
+
+  // Provenance on history: every p3_hook_* field carries the hook's identity
+  // (site@version, mode, package and its sha256, backend) and the site options.
+  {
+    const std::string prov = emu->hook.provenance() +
+        " autoconv_fallback_scale=" + std::to_string(runtime_options.warm_rain_emulator_autoconv_fallback_scale) +
+        " cloud_self_collection=" + (runtime_options.warm_rain_emulator_cloud_self_collection ? "true" : "false") +
+        " skip_native=" + (runtime_options.warm_rain_emulator_replaces_p3 ? "true" : "false") +
+        " on_error=" + opts.on_error;
+    using stratts_t = std::map<std::string, std::string>;
+    for (int n=0; n<num_outputs; ++n) {
+      auto& atts = get_field_out(std::string("p3_hook_") + output_names[n])
+                       .get_header().get_extra_data<stratts_t>("io: string attributes");
+      atts["named_hook"] = prov;
+    }
+  }
   m_atm_logger->info("[P3Microphysics]   autoconversion fallback scale: " +
                      std::to_string(runtime_options.warm_rain_emulator_autoconv_fallback_scale) +
                      ", hook droplet self-collection: " +

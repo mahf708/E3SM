@@ -36,6 +36,10 @@ class P3Native:
         self.embryo, self.rsc = h["embryo"], h["rsc"]
 
     def infer(self, inputs, outputs):
+        with np.errstate(divide="ignore", invalid="ignore"):   # np.where evaluates both branches
+            self._infer(inputs, outputs)
+
+    def _infer(self, inputs, outputs):
         AU_COEFF, AU_QEXP, AU_NEXP = self.au_c, self.au_q, self.au_n
         EMBRYO = self.embryo
         qc, nc, qr, nr, rho = (inputs[k] for k in ("qc", "nc", "qr", "nr", "rho"))
