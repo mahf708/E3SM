@@ -2,3 +2,5 @@ implements: test.column@1
 backend: python
 options: {python_module: column}
 units: {t: K, tsfc: K, dt: s, tend: K s, colsum: K s}
+sha256:
+  column.py: 8c327eeb83278316f339abb4eec24442f5a4b70f992e31e5026161f0d5a6e3d7

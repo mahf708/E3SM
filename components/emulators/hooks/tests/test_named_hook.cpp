@@ -244,6 +244,29 @@ TEST_CASE("inputs outside their contract range fail the batch", "[hooks][python]
   REQUIRE_THROWS_WITH(a.run(2), Catch::Contains("input w out of its contract range"));
 }
 
+TEST_CASE("replace mode refuses an unpinned package; shadow allows it", "[hooks][python]") {
+  REQUIRE_THROWS_WITH(NamedHook(F + "/spectral.yaml", opts("replace", "spectral_pkg")),
+                      Catch::Contains("needs a pinned package"));
+  REQUIRE_NOTHROW(NamedHook(F + "/spectral.yaml", opts("shadow", "spectral_pkg")));
+}
+
+TEST_CASE("max: .inf does not let an infinite output through", "[hooks][python]") {
+  NamedHook h(F + "/toy_inf.yaml", opts("replace", "toy_pkg", "abort"));
+  fill(h, {1.0e308});                 // y = x * dt = inf
+  REQUIRE_THROWS_WITH(h.run(1), Catch::Contains("y is not finite"));
+}
+
+TEST_CASE("a failed call leaves no readable outputs, even after a size error", "[hooks][python]") {
+  NamedHook h(F + "/column.yaml", opts("shadow", "column_pkg"));
+  h.set_dims({{"ncol", 2}, {"nlev", 2}});
+  for (auto n : {"t", "tsfc"}) { auto b = h.input(n); std::fill(b.begin(), b.end(), 1.0); }
+  h.set_param("dt", 1.0);
+  REQUIRE(h.run());
+  REQUIRE(h.output("tend").size() == 4);
+  REQUIRE_THROWS_AS(h.run(5), HookError);   // wrong count
+  REQUIRE(h.output("tend").size() == 0);    // the previous outputs are no longer readable
+}
+
 TEST_CASE("python package: output range is checked", "[hooks][python]") {
   NamedHook h(kContract, opts("replace", "toy_pkg", "abort"));
   fill(h, {1.0e6});            // y = 2e6 > max

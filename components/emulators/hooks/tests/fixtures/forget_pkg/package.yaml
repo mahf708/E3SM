@@ -3,3 +3,5 @@ implements: test.toy@1
 backend: python
 options: {python_module: toy_forget}
 units: {x: m, w: "1", dt: s, y: m s, z: "1"}
+sha256:
+  toy_forget.py: cffeb1860ac47455386d13f32e3b9c132c5920727d00857c66c8dbed08c29359

@@ -2564,6 +2564,48 @@ Embryonic rain size from autoconversion in P3
 Default: 0.000025_rtype
 </entry>
 
+<entry id="hook_p3_warm_rain_mode" type="char*16" category="microphysics"
+	group="micro_nl" valid_values="off,shadow,replace" >
+Named hook p3.warm_rain (RFC 0001): off, shadow or replace. Needs a build with P3_NAMED_HOOKS.
+Default: off
+</entry>
+
+<entry id="hook_p3_warm_rain_package" type="char*256" category="microphysics"
+	group="micro_nl" valid_values="" >
+Directory of the package for p3.warm_rain (with package.yaml).
+Default: none
+</entry>
+
+<entry id="hook_p3_warm_rain_on_error" type="char*16" category="microphysics"
+	group="micro_nl" valid_values="auto,abort,native" >
+If the hook's outputs fail their checks: auto (abort in replace, native in shadow), abort or native.
+Default: auto
+</entry>
+
+<entry id="hook_p3_warm_rain_contract" type="char*256" category="microphysics"
+	group="micro_nl" valid_values="" >
+Path of the p3.warm_rain contract (components/eamxx/src/physics/p3/hooks/warm_rain.yaml).
+Default: none
+</entry>
+
+<entry id="hook_python_path" type="char*256" category="microphysics"
+	group="micro_nl" valid_values="" >
+Site-packages of the embedded python, for python packages.
+Default: none
+</entry>
+
+<entry id="hook_p3_warm_rain_autoconv_fallback_scale" type="real" category="microphysics"
+	group="micro_nl" valid_values="" >
+Factor on P3's autoconversion where the hook's use_cloud mask is 0 (replace mode).
+Default: 1.0
+</entry>
+
+<entry id="hook_p3_warm_rain_max_fallbacks" type="integer" category="microphysics"
+	group="micro_nl" valid_values="" >
+Abort after this many rejected hook batches in replace mode (-1: no limit).
+Default: -1
+</entry>
+
 
 <!-- micro_p3 -->
 <entry id="p3_qc_autoCon_Expon" type="real" category="microphysics"

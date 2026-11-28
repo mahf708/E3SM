@@ -11,7 +11,7 @@ module ElmHooksMod
   !     hook_modes     = 'shadow'                     ! off | shadow | replace
   !     hook_packages  = '/path/to/package'
   !     hook_contracts = '/path/to/stomatal_conductance.yaml'
-  !     hook_on_error  = 'abort'                      ! abort | native
+  !     hook_on_error  = 'auto'                       ! auto | abort | native
   !     hook_python_path = '/path/to/site-packages'
   !     hook_python_home = '/path/to/python/prefix'   ! exported as PYTHONHOME before the interpreter starts
   !   /
@@ -84,7 +84,7 @@ contains
 
     hook_sites(:)     = ' '
     hook_modes(:)     = 'off'
-    hook_on_error(:)  = 'abort'
+    hook_on_error(:)  = 'auto'    ! abort in replace, native in shadow
     hook_packages(:)  = ' '
     hook_contracts(:) = ' '
     hook_python_path  = ' '

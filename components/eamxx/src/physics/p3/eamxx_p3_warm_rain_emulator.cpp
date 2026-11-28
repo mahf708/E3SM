@@ -1,5 +1,6 @@
 #include "physics/p3/eamxx_p3_process_interface.hpp"
 #include "share/util/eamxx_timing.hpp"
+#include "share/util/eamxx_universal_constants.hpp"
 #include "share/physics/physics_functions.hpp"
 #include "share/physics/physics_saturation_impl.hpp"
 
@@ -289,6 +290,11 @@ void P3Microphysics::run_warm_rain_emulator ()
       rates.use_rain(i,p)[s]            = d8(i,p)[s] = out(8,i,k);
     });
     Kokkos::fence();
+    // A rejected batch is not data: its history fields get the fill value, not zeros
+    if (not usable) {
+      for (int n=0; n<num_outputs; ++n)
+        get_field_out(std::string("p3_hook_") + output_names[n]).deep_copy(constants::fill_value<Real>);
+    }
   }
 
   stop_timer("EAMxx::P3::warm_rain_emulator");

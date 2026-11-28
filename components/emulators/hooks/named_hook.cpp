@@ -41,6 +41,12 @@ std::string to_string(Mode m) {
 
 namespace {
 
+// Python caches modules by name: module -> the package dir it was loaded from.
+std::map<std::string, std::string>& python_modules() {
+  static std::map<std::string, std::string> m;
+  return m;
+}
+
 std::optional<double> get_number(const YAML::Node& f, const char* key) {
   if (!f[key]) return std::nullopt;
   return f[key].as<double>(); // yaml-cpp reads 0, 1e-3 and .inf alike
@@ -185,6 +191,10 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
     }
   }
   package_sha_ = sha256_file(pkg.string());
+  // Replace mode commits the package's results to prognostics: it must be
+  // identifiable. (shadow, and the stub backend, may run unpinned packages.)
+  if (mode_ == Mode::Replace && !pinned_ && p["backend"] && p["backend"].as<std::string>() != "stub")
+    throw HookError(site + ": replace mode needs a pinned package (package.yaml lists no sha256)");
 
   // 4. Backend.
   inf::InferenceConfig cfg;
@@ -211,16 +221,19 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
   if (type == inf::BackendType::PYTHON) {
     // Python caches modules by name: a second package with the same module name
     // would silently run the first one's code. Refuse instead.
-    static std::map<std::string, std::string> loaded; // module -> package dir
     const auto mod = cfg.get("python_module");
     const auto here = fs::weakly_canonical(fs::path(package_dir_)).string();
-    auto [it, fresh] = loaded.emplace(mod, here);
-    if (!fresh && it->second != here)
+    auto it = python_modules().find(mod);
+    if (it != python_modules().end() && it->second != here)
       throw HookError(site + ": python module '" + mod + "' is already loaded from package " +
                       it->second + "; rename the module in one of the packages");
+    stub_ = false;
+    backend_ = inf::create_backend(type, cfg);   // reserve the name only once the import worked
+    python_modules()[mod] = here;
+  } else {
+    stub_ = type == inf::BackendType::STUB;
+    backend_ = inf::create_backend(type, cfg);
   }
-  stub_ = type == inf::BackendType::STUB;
-  backend_ = inf::create_backend(type, cfg);
 }
 
 std::string NamedHook::provenance() const {
@@ -273,12 +286,12 @@ void NamedHook::set_param(const std::string& name, double value) {
     throw HookError(contract_.site + ": '" + name + "' is not a param");
   // Out of the package's range: not an exception here, so that on_error decides
   // (a shadow hook must never stop a run); the next run() fails with this reason.
+  e3sm::emulator::inference::FpeGuard no_fpe; // a NaN param must not trap here
+  param_refusals_.erase(name);
   if (auto r = param_ranges_.find(name); r != param_ranges_.end() &&
       !(value >= r->second.first && value <= r->second.second))
-    param_refusal_ = "the package is valid for " + name + " in [" + std::to_string(r->second.first) +
-                     ", " + std::to_string(r->second.second) + "], the host gives " + std::to_string(value);
-  else if (param_refusal_.rfind("the package is valid for " + name + " ", 0) == 0)
-    param_refusal_.clear();
+    param_refusals_[name] = "the package is valid for " + name + " in [" + std::to_string(r->second.first) +
+                            ", " + std::to_string(r->second.second) + "], the host gives " + std::to_string(value);
   params_[name] = value;
 }
 
@@ -291,11 +304,13 @@ std::span<const double> NamedHook::output(const std::string& name) const {
 }
 
 bool NamedHook::run() {
+  ready_ = false;
   if (!contract_.has_dims) throw HookError(contract_.site + ": run() without n needs a contract with dims");
   return run_impl(-1);
 }
 
 bool NamedHook::run(std::int64_t n) {
+  ready_ = false; // nothing from a previous call is readable once a new call starts
   if (contract_.has_dims && n >= 0) {
     // Fortran/C callers pass n; with dims it must agree with the batch size
     std::int64_t total = 1;
@@ -359,7 +374,7 @@ bool NamedHook::run_impl(std::int64_t n) {
   // Inputs with declared bounds (the package's training domain, or physical
   // limits) are checked before the backend runs: an out-of-range input fails
   // the batch like a bad output, under the same on_error policy.
-  std::string why = param_refusal_;
+  std::string why = param_refusals_.empty() ? std::string() : param_refusals_.begin()->second;
   if (why.empty()) {
     e3sm::emulator::inference::FpeGuard no_fpe;
     for (const auto& f : contract_.inputs) {
@@ -397,8 +412,9 @@ bool NamedHook::run_impl(std::int64_t n) {
     const auto& v = out_[f.name];
     const auto len = static_cast<std::int64_t>(v.size());
     const bool is_mask = std::find(contract_.masks.begin(), contract_.masks.end(), f.name) != contract_.masks.end();
-    const double lo = f.min.value_or(-std::numeric_limits<double>::max());
-    const double hi = f.max.value_or(std::numeric_limits<double>::max());
+    // bounds are clamped to finite values, so an infinite output fails even with max: .inf
+    const double lo = std::max(f.min.value_or(-std::numeric_limits<double>::max()), -std::numeric_limits<double>::max());
+    const double hi = std::min(f.max.value_or(std::numeric_limits<double>::max()), std::numeric_limits<double>::max());
     bool bad = false;
     if (is_mask) {
       for (std::int64_t i = 0; i < len; ++i) bad |= !(v[i] == 0.0 || v[i] == 1.0);

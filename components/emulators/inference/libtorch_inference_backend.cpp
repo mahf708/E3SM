@@ -61,21 +61,25 @@ torch::ScalarType parse_dtype(const std::string& spec) {
   return torch::kFloat64;
 }
 
-/// A torch tensor of the module's dtype, on the module's device.
-at::Tensor to_torch(const Tensor& tensor, const torch::Device& device) {
+/// A torch tensor of the module's dtype, on the module's device. Floating
+/// inputs are converted to the configured dtype (the module's precision);
+/// integer inputs keep theirs.
+at::Tensor to_torch(const Tensor& tensor, const torch::Device& device,
+                    torch::ScalarType model_dtype) {
 
   return tensor.view().visit([&](auto values) -> at::Tensor {
     using T = typename decltype(values)::value_type;
 
     constexpr auto source_dtype = torch::CppTypeToScalarType<T>::value;
+    const auto target = std::is_floating_point_v<T> ? model_dtype : source_dtype;
 
     // Note: opts device is torch::kCPU by default
     const auto opts = torch::TensorOptions().dtype(source_dtype);
     if (values.size() == 0) {
-      return torch::empty(tensor.dims(), opts).to(device, source_dtype);
+      return torch::empty(tensor.dims(), opts).to(device, target);
     }
     return torch::from_blob(const_cast<T*>(values.data()), tensor.dims(), opts)
-        .to(device, source_dtype);
+        .to(device, target);
   });
 }
 
@@ -178,7 +182,7 @@ bool LibTorchBackend::infer(const TensorMap& inputs, TensorMap& outputs) {
   std::vector<torch::jit::IValue> args;
   args.reserve(inputs.size());
   for (const auto& tensor : inputs) {
-    args.emplace_back(to_torch(tensor, impl_->device));
+    args.emplace_back(to_torch(tensor, impl_->device, impl_->dtype));
   }
 
   torch::jit::IValue result;

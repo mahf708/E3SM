@@ -27,6 +27,7 @@ GetInputFile(scream/init/${EAMxx_tests_IC_FILE_72lev})
 
 # The packages: synthetic ones (synthetic_emulators.py), and the SDM-trained one
 set (SDM_PACKAGE ${SCREAM_SRC_DIR}/physics/p3/warm_rain_emulator)
+file(SHA256 ${CMAKE_CURRENT_SOURCE_DIR}/synthetic_emulators.py SYNTH_SHA)   # replace mode needs pinned packages
 foreach (KIND nowhere no_rain drain nan)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/package.yaml.in
                  ${CMAKE_CURRENT_BINARY_DIR}/packages/${KIND}/package.yaml)
