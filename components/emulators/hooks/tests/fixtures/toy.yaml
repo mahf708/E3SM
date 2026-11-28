@@ -8,7 +8,7 @@ inputs:
 params:
   dt: {units: s}
 outputs:
-  y:  {units: m s, min: -1.0e6, max: 1.0e6}
+  y:  {units: m s, min: -1.0e+6, max: 1.0e+6}
   z:  {units: "1"}
 masks:
   valid: {doc: x > 0}
