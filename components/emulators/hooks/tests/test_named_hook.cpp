@@ -189,6 +189,29 @@ TEST_CASE("per-field dims: shaped arrays, per-column fields and masks", "[hooks]
   REQUIRE(h.output("ok")[2] == 1.0);
 }
 
+TEST_CASE("per-field dims: a spectral site with five shapes (RRTMGP-like)", "[hooks][python]") {
+  NamedHook h(F + "/spectral.yaml", opts("shadow", "spectral_pkg"));
+  h.set_dims({{"ncol", 2}, {"nlay", 3}, {"nlev", 4}, {"ngpt", 5}});
+  for (const char* n : {"p_lay", "t_lay", "vmr_h2o"}) {
+    auto b = h.input(n);
+    REQUIRE(b.size() == 6);
+    std::fill(b.begin(), b.end(), std::string(n) == "p_lay" ? 5.0e4 : std::string(n) == "t_lay" ? 250.0 : 1e-3);
+  }
+  auto tl = h.input("t_lev");
+  REQUIRE(tl.size() == 8);
+  std::fill(tl.begin(), tl.end(), 260.0);
+  auto ts = h.input("t_sfc");
+  ts[0] = 150.0; ts[1] = 290.0;
+  REQUIRE(h.run());
+  REQUIRE(h.output("tau").size() == 2 * 3 * 5);
+  REQUIRE(h.output("lev_src").size() == 2 * 4 * 5);
+  REQUIRE(h.output("sfc_src").size() == 2 * 5);
+  REQUIRE(h.output("ok")[0] == 0.0);
+  REQUIRE(h.output("ok")[1] == 1.0);
+  // tau(col 1, lay 2, g 4) = vmr * p/1e5 * g_4, g = linspace(0.1, 1, 5)
+  REQUIRE(h.output("tau")[(1 * 3 + 2) * 5 + 4] == Approx(1e-3 * 0.5 * 1.0));
+}
+
 TEST_CASE("two packages with the same python module name are refused", "[hooks][python]") {
   NamedHook a(kContract, opts("shadow", "toy_pkg"));
   REQUIRE_THROWS_WITH(NamedHook(kContract, opts("shadow", "toy_dup_pkg")),

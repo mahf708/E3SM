@@ -1,0 +1,25 @@
+# Test copy of the illustrative RRTMGP contract (named-hooks contract/examples): five shapes.
+# Five different shapes; expressible since v0.3 with per-field dims.
+site: rrtmgp.gas_optics_lw
+version: 1
+granularity: column
+batch: [ncol, nlay, nlev, ngpt]      # nlev = nlay + 1 (interfaces)
+vertical: top_down
+call: {stage: before rte_lw, per: radiation call, calls_per_step: "1 every N steps"}
+inputs:
+  p_lay:   {units: Pa,        dims: [ncol, nlay], where: midpoint}
+  t_lay:   {units: K,         dims: [ncol, nlay], where: midpoint}
+  t_lev:   {units: K,         dims: [ncol, nlev], where: interface}
+  t_sfc:   {units: K,         dims: [ncol]}
+  vmr_h2o: {units: mol mol-1, dims: [ncol, nlay]}
+outputs:
+  tau:     {units: "1",   dims: [ncol, nlay, ngpt], min: 0.0}
+  lay_src: {units: W m-2, dims: [ncol, nlay, ngpt], min: 0.0}
+  lev_src: {units: W m-2, dims: [ncol, nlev, ngpt], min: 0.0}
+  sfc_src: {units: W m-2, dims: [ncol, ngpt],       min: 0.0}
+masks:
+  ok: {dims: [ncol], doc: column inside the training envelope}
+host:
+  commits: "optics and sources go to rte_lw where ok, else native gas optics; fluxes and heating stay native"
+  stays_native: [rte_lw, cloud optics, fluxes]
+  limiters: none possible beyond min 0 (no energy-consistency limiter exists for optics)

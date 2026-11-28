@@ -1,0 +1,4 @@
+implements: rrtmgp.gas_optics_lw@1
+backend: python
+options: {python_module: rrtmgp_toy}
+units: {p_lay: Pa, t_lay: K, t_lev: K, t_sfc: K, vmr_h2o: mol mol-1, tau: "1", lay_src: W m-2, lev_src: W m-2, sfc_src: W m-2}
