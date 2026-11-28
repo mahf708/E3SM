@@ -40,6 +40,11 @@ module PhotosynthesisType
      real(r8), pointer :: gs_mol_patch      (:,:) => null()! patch leaf stomatal conductance       (umol H2O/m**2/s)
      real(r8), pointer :: gb_mol_patch      (:)   => null()! patch leaf boundary layer conductance (umol H2O/m**2/s)
      real(r8), pointer :: rh_leaf_patch     (:)   => null()! patch fractional humidity at leaf surface (dimensionless)
+#ifdef ELM_NAMED_HOOKS
+     ! Diagnostics of the named hook elm.photosynthesis.stomatal_conductance (raw hook output, top canopy layer)
+     real(r8), pointer :: gs_hook_sun_patch (:)   => null()! patch sunlit leaf stomatal conductance from the hook (umol H2O/m**2/s)
+     real(r8), pointer :: gs_hook_sha_patch (:)   => null()! patch shaded leaf stomatal conductance from the hook (umol H2O/m**2/s)
+#endif
 
      real(r8), pointer :: alphapsnsun_patch (:)   => null()! patch sunlit 13c fractionation ([])
      real(r8), pointer :: alphapsnsha_patch (:)   => null()! patch shaded 13c fractionation ([])
@@ -197,6 +202,10 @@ contains
     allocate(this%rssha_z_patch     (begp:endp,1:nlevcan)) ; this%rssha_z_patch     (:,:) = spval
     allocate(this%rssun_patch       (begp:endp))           ; this%rssun_patch       (:)   = spval
     allocate(this%rssha_patch       (begp:endp))           ; this%rssha_patch       (:)   = spval
+#ifdef ELM_NAMED_HOOKS
+    allocate(this%gs_hook_sun_patch (begp:endp))           ; this%gs_hook_sun_patch (:)   = spval
+    allocate(this%gs_hook_sha_patch (begp:endp))           ; this%gs_hook_sha_patch (:)   = spval
+#endif
 
     allocate(this%psncanopy_patch   (begp:endp))           ; this%psncanopy_patch   (:)   = spval
 
@@ -338,6 +347,20 @@ contains
     call hist_addfld1d (fname='RSSHA', units='s/m',  &
          avgflag='M', long_name='shaded leaf stomatal resistance', &
          ptr_patch=this%rssha_patch, set_lake=spval, set_urb=spval, default='inactive')
+
+#ifdef ELM_NAMED_HOOKS
+    ! Raw output of the named hook (before the host limiters), where the hook claimed
+    ! validity in the last leaf-temperature iteration of the step; missing at night.
+    this%gs_hook_sun_patch(begp:endp) = spval
+    call hist_addfld1d (fname='GSSUN_HOOK', units='umol H2O/m^2/s',  &
+         avgflag='A', long_name='sunlit leaf stomatal conductance from hook elm.photosynthesis.stomatal_conductance', &
+         ptr_patch=this%gs_hook_sun_patch, set_lake=spval, set_urb=spval, default='inactive')
+
+    this%gs_hook_sha_patch(begp:endp) = spval
+    call hist_addfld1d (fname='GSSHA_HOOK', units='umol H2O/m^2/s',  &
+         avgflag='A', long_name='shaded leaf stomatal conductance from hook elm.photosynthesis.stomatal_conductance', &
+         ptr_patch=this%gs_hook_sha_patch, set_lake=spval, set_urb=spval, default='inactive')
+#endif
 
   end subroutine InitHistory
 

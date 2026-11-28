@@ -3611,6 +3611,10 @@ sub write_output_files {
     if ( $nl_flags->{'use_lch4'}  eq ".true." ) {
       push @groups, "ch4par_in";
     }
+    # Named hooks (RFC 0001): written only if the user set a site in user_nl_elm.
+    if ( defined($nl->get_value('hook_sites')) ) {
+      push @groups, "hooks_nl";
+    }
     {
       push @groups, "elm_humanindex_inparm";
       if ( $nl_flags->{'use_fan'} eq ".true." ) {
