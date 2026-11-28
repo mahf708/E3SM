@@ -41,10 +41,12 @@ macro (CreateCase CASE MODE PACKAGE FALLBACK_SCALE RANKS)
   # raw hook outputs on history, when the hook runs
   set (HOOK_FIELDS "")
   if (NOT "${MODE}" STREQUAL "off")
-    set (HOOK_FIELDS "  - p3_hook_qc2qr_autoconv_tend\n  - p3_hook_use_cloud")
+    set (HOOK_FIELDS "  - p3_hook_qc2qr_autoconv_tend\n  - p3_hook_qc2qr_accret_tend\n  - p3_hook_use_cloud")
   endif()
   if ("${PACKAGE}" STREQUAL "sdm")
     set (PACKAGE ${SDM_PACKAGE})
+  elseif ("${PACKAGE}" STREQUAL "native")
+    set (PACKAGE ${CMAKE_CURRENT_SOURCE_DIR}/p3_native)
   elseif ("${PACKAGE}" STREQUAL "none")
     set (PACKAGE "")
   else ()
@@ -132,6 +134,20 @@ CreateCheckedCase(drain drain drain)
 # An emulator that replaces P3's rates is used in every cell, whatever its masks
 # say: the one that never applies (and returns large rates) leaves no cloud water
 CreateCheckedCase(replace nowhere drain true)
+
+# A package that re-implements P3's own warm-rain formulas, in shadow: its raw rates
+# should equal native P3's wherever the contract's inputs determine them (call.stage).
+# check_native.py reports the agreement, split by liquid cloud fraction: the contract
+# passes cell averages and no cloud fraction, so where cldfrac_liq < 1 no package can match.
+CreateCase(native_shadow shadow native 1.0 1)
+CompareCases(native_shadow_vs_stock native_shadow 1 stock 1)
+add_test (NAME ${TEST_BASE_NAME}_native_shadow_report
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_native.py
+          ${TEST_BASE_NAME}_native_shadow.INSTANT.nsteps_x1.np1.${RUN_T0}.nc
+          ${SCREAM_DATA_DIR}/init/${EAMxx_tests_IC_FILE_72lev}
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(${TEST_BASE_NAME}_native_shadow_report PROPERTIES
+  LABELS "p3;physics" FIXTURES_REQUIRED "${TEST_BASE_NAME}_native_shadow_np1_omp1")
 
 # The SDM-trained emulator, with the autoconversion fallback its authors suggest.
 # torch does not always compute a grid point in exactly the same way in batches of
