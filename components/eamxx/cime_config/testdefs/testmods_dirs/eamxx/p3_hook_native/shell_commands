@@ -1,4 +1,4 @@
 # p3.warm_rain in replace mode with a batch-invariant package (P3's own formulas, EAMxx constants,
 # on cell averages): the control for PEM (a decomposition change must be bit for bit).
-source $CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh
-p3_hook replace $(cd $CIMEROOT/../components/eamxx/tests/single-process/p3_warm_rain_emulator/p3_native && pwd)
+. "$CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh"
+p3_hook replace "$(cd $CIMEROOT/../components/eamxx/tests/single-process/p3_warm_rain_emulator/p3_native && pwd)"

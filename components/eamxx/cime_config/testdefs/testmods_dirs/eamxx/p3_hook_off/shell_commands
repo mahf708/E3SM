@@ -1,3 +1,3 @@
 # p3.warm_rain off, with the same build options and output stream as the other p3_hook_* testmods.
-source $CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh
-p3_hook off $(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd)
+. "$CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh"
+p3_hook off "$(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd)"

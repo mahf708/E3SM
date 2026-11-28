@@ -1,4 +1,4 @@
 # P3 with the named hook p3.warm_rain in replace mode (the SDM-trained package; its authors'
 # autoconversion fallback scale). Needs EAMXX_INFERENCE_PYTHON (numpy + torch).
-source $CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh
-p3_hook replace $(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd) 0.36
+. "$CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh"
+p3_hook replace "$(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd)" 0.36

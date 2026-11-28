@@ -1,3 +1,3 @@
 # p3.warm_rain in shadow mode with the SDM package: answers must equal p3_hook_off's, bit for bit.
-source $CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh
-p3_hook shadow $(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd)
+. "$CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh"
+p3_hook shadow "$(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd)"
