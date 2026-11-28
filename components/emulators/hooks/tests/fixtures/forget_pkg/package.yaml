@@ -1,4 +1,5 @@
+# like toy_pkg, but never writes output z (tests that unwritten outputs are caught)
 implements: test.toy@1
 backend: python
-options: {python_module: toy, scale: "1.0", forget: "1", python_path: "/pscratch/sd/m/mahf708/named-hooks/E3SM/components/emulators/hooks/tests/fixtures/toy_pkg"}
+options: {python_module: toy_forget}
 units: {x: m, w: "1", dt: s, y: m s, z: "1"}

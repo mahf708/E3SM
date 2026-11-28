@@ -151,7 +151,7 @@ module micro_p3_interface
    ! Named hook p3.warm_rain (RFC 0001 §4.4 keys; the same contract as EAMxx)
    character(len=16)  :: hook_p3_warm_rain_mode     = 'off'    ! off | shadow | replace
    character(len=256) :: hook_p3_warm_rain_package  = ' '      ! package directory
-   character(len=16)  :: hook_p3_warm_rain_on_error = 'abort'  ! abort | native
+   character(len=16)  :: hook_p3_warm_rain_on_error = 'auto'   ! abort | native | auto
    character(len=256) :: hook_p3_warm_rain_contract = ' '      ! eamxx/src/physics/p3/hooks/warm_rain.yaml
    character(len=256) :: hook_python_path           = ' '      ! site-packages of the embedded python
    real(rtype)        :: hook_p3_warm_rain_autoconv_fallback_scale = 1._rtype

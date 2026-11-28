@@ -1,0 +1,4 @@
+implements: test.column@1
+backend: python
+options: {python_module: column}
+units: {t: K, tsfc: K, dt: s, tend: K s, colsum: K s}

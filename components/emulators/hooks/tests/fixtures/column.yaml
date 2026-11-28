@@ -1,0 +1,17 @@
+# Test contract with per-field dims: a column field, a per-column field, a per-column mask.
+site: test.column
+version: 1
+granularity: column
+batch: [ncol, nlev]
+inputs:
+  t:    {units: K, dims: [ncol, nlev]}
+  tsfc: {units: K, dims: [ncol]}
+params:
+  dt:   {units: s}
+outputs:
+  tend:   {units: K s, dims: [ncol, nlev]}
+  colsum: {units: K s, dims: [ncol]}
+masks:
+  ok: {dims: [ncol], doc: tsfc > 0}
+host:
+  commits: "tend where ok"

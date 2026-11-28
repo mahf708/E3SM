@@ -36,18 +36,19 @@ if(EMULATOR_ENABLE_TESTS)
   add_executable(bench_named_hook tests/bench_named_hook.cpp)   # not a test: run by hand
   target_link_libraries(bench_named_hook PRIVATE emulator_hooks_core)
 
-  if(EMULATOR_ENABLE_PYTHON AND NOT EMULATOR_NUMPY_MISSING)
+  if(EMULATOR_ENABLE_PYTHON AND NOT EMULATOR_NUMPY_MISSING AND CMAKE_Fortran_COMPILER_LOADED)
   add_executable(test_hook_fortran tests/test_hook_fortran.F90)
   set_source_files_properties(tests/test_hook_fortran.F90 PROPERTIES
     COMPILE_DEFINITIONS "HOOKS_FIXTURE_DIR=\"${_fix}\";HOOKS_SITE_PACKAGES=\"${EMULATOR_PYTHON_SITE_PACKAGES}\"")
   target_link_libraries(test_hook_fortran PRIVATE emulator_hooks)
   set_target_properties(test_hook_fortran PROPERTIES LINKER_LANGUAGE Fortran)
   add_test(NAME named_hook_fortran_tests COMMAND test_hook_fortran)
+  set_tests_properties(named_hook_fortran_tests PROPERTIES ENVIRONMENT "PYTHONHOME=${EMULATOR_PYTHON_HOME}")
   endif()
 
   if(EMULATOR_ENABLE_PYTHON AND NOT EMULATOR_NUMPY_MISSING)
     target_compile_definitions(test_named_hook PRIVATE HOOKS_HAVE_PYTHON)
-    set_tests_properties(named_hook_tests named_hook_fortran_tests PROPERTIES
+    set_tests_properties(named_hook_tests PROPERTIES
       ENVIRONMENT "PYTHONHOME=${EMULATOR_PYTHON_HOME}")
   endif()
 endif()

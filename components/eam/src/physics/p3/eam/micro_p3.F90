@@ -220,6 +220,9 @@ end function bfb_expm1
 #ifdef P3_NAMED_HOOKS
     call hook_create(warm_rain_hook, contract, mode, package, on_error, python_path, ierr)
     if (ierr /= 0) call hook_fail(trim(hook_error_message()))
+    ! this code implements p3.warm_rain@1: refuse any other contract version
+    if (index(hook_provenance(warm_rain_hook), 'p3.warm_rain@1 ') /= 1) &
+         call hook_fail('contract is not p3.warm_rain@1: '//trim(hook_provenance(warm_rain_hook)))
     warm_rain_hook_mode = hook_mode(warm_rain_hook)
     if (masterproc) write(iulog,*) 'P3 named hook: ', trim(hook_provenance(warm_rain_hook))
 #else
@@ -259,7 +262,8 @@ end function bfb_expm1
     ! threads, so calls are serialized here. (RFC 0001 §6: the host serializes.)
     !$omp critical (p3_warm_rain_hook)
     call put('qc', qc); call put('nc', nc); call put('qr', qr); call put('nr', nr); call put('rho', rho)
-    call hook_set_param(warm_rain_hook, 'dt', real(dt, c_double), ierr)
+    call hook_set_param(warm_rain_hook, 'dt', real(dt, c_double), ierr)   ! may be refused (package dt range)
+    if (ierr /= 0) call hook_fail(trim(hook_error_message()))
     call hook_run(warm_rain_hook, n, ok, ierr)
     if (ierr /= 0) call hook_fail(trim(hook_error_message()))
     if (.not. ok .and. masterproc) write(iulog,*) 'P3 warm-rain hook output rejected; P3 rates used this step'

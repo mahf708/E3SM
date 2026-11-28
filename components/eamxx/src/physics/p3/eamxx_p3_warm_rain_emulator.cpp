@@ -30,7 +30,8 @@
  * p3 parameters, sublist hooks: warm_rain: (RFC 0001 §4.4 keys, then the site's own)
  *   mode                     off | shadow | replace                 (off)
  *   package                  directory with package.yaml
- *   on_error                 abort | native                         (abort)
+ *   on_error                 abort | native | auto                  (auto: abort in
+ *                            replace, native in shadow)
  *   autoconv_fallback_scale  factor on P3's autoconversion where use_cloud = 0 (1)
  *   cloud_self_collection    use the hook's droplet self-collection   (true)
  *   skip_native              P3 computes no warm-rain rates, and uses the hook's
@@ -79,8 +80,9 @@ void P3Microphysics::init_warm_rain_emulator ()
     return p.isParameter(k) ? p.get<std::string>(k) : std::string(dflt);
   };
   opts.package  = get("package", "");
-  opts.on_error = get("on_error", "abort");
-  EKAT_REQUIRE_MSG (not runtime_options.warm_rain_emulator_replaces_p3 or opts.on_error == "abort",
+  opts.on_error = get("on_error", "auto");
+  opts.expect   = "p3.warm_rain@1";   // what this code implements
+  EKAT_REQUIRE_MSG (not runtime_options.warm_rain_emulator_replaces_p3 or opts.on_error != "native",
       "[P3Microphysics] Error! hooks.warm_rain.skip_native needs on_error: abort (there is no native to fall back to).\n");
   // The python is the one EAMxx was configured with. Embedded, it needs to be told
   // where its standard library is (unless the environment says so already), and

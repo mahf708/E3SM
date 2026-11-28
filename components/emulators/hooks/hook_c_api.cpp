@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <string>
 
 using e3sm::hooks::HookOptions;
@@ -45,7 +46,16 @@ int hook_create(const char* contract, const char* mode, const char* package,
   });
 }
 
-void hook_destroy(void* h) { delete H(h); }
+void hook_destroy(void* h) { delete static_cast<NamedHook*>(h); } // null is fine
+
+int hook_set_dim(void* h, const char* name, std::int64_t size) {
+  return guard([&] {
+    auto* k = H(h);
+    std::map<std::string, std::int64_t> s = k->dims();
+    s[name] = size;
+    k->set_dims_partial(s);
+  });
+}
 
 int hook_mode(void* h) { return h ? static_cast<int>(H(h)->mode()) : 0; }
 
@@ -77,6 +87,7 @@ int hook_get_output(void* h, const char* name, double* y, std::int64_t n) {
 
 // Copies the provenance string (truncated) into buf of length len.
 void hook_provenance(void* h, char* buf, int len) {
+  if (len <= 0) return;
   buf[0] = '\0';
   guard([&] {
     const auto s = H(h)->provenance();
@@ -87,6 +98,7 @@ void hook_provenance(void* h, char* buf, int len) {
 }
 
 void hook_last_error(char* buf, int len) {
+  if (len <= 0) return;
   std::strncpy(buf, g_err, len - 1);
   buf[len - 1] = '\0';
 }

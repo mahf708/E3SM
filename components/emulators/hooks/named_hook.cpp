@@ -5,6 +5,7 @@
 #include <inference_backend.hpp>
 #include <tensor.hpp>
 
+#include <fpe_guard.hpp>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -26,10 +27,12 @@ Mode mode_from_string(const std::string& s) {
   throw HookError("hook mode '" + s + "' is not one of off|shadow|replace");
 }
 
-OnError on_error_from_string(const std::string& s) {
+OnError on_error_from_string(const std::string& s, Mode m) {
   if (s == "abort") return OnError::Abort;
   if (s == "native") return OnError::Native;
-  throw HookError("hook on_error '" + s + "' is not one of abort|native");
+  // auto: a shadow hook must never stop a run; a replace hook must not fail silently
+  if (s == "auto" || s.empty()) return m == Mode::Replace ? OnError::Abort : OnError::Native;
+  throw HookError("hook on_error '" + s + "' is not one of abort|native|auto");
 }
 
 std::string to_string(Mode m) {
@@ -55,6 +58,7 @@ std::vector<FieldSpec> read_specs(const YAML::Node& p, const char* section) {
       throw HookError(std::string(section) + "." + name + ": units are mandatory");
     spec.min = get_number(f, "min");
     spec.max = get_number(f, "max");
+    if (f["dims"]) spec.dims = f["dims"].as<std::vector<std::string>>();
     v.push_back(std::move(spec));
   }
   return v;
@@ -78,8 +82,24 @@ Contract Contract::from_yaml(const std::string& path) {
   c.params = read_specs(p, "params");
   c.outputs = read_specs(p, "outputs");
   if (p["masks"])
-    for (const auto& kv : p["masks"]) c.masks.push_back(kv.first.as<std::string>());
+    for (const auto& kv : p["masks"]) {
+      FieldSpec m{kv.first.as<std::string>(), "1", 0.0, 1.0, {}};
+      if (kv.second.IsMap() && kv.second["dims"]) m.dims = kv.second["dims"].as<std::vector<std::string>>();
+      c.masks.push_back(m.name);
+      c.mask_specs.push_back(std::move(m));
+    }
+  if (p["batch"]) c.batch = p["batch"].as<std::vector<std::string>>();
   if (c.outputs.empty()) throw HookError(c.site + ": contract has no outputs");
+  auto any_dims = [](const std::vector<FieldSpec>& v) {
+    return std::any_of(v.begin(), v.end(), [](auto& f) { return !f.dims.empty(); });
+  };
+  c.has_dims = any_dims(c.inputs) || any_dims(c.outputs) || any_dims(c.mask_specs);
+  // Every dim a field names must be a batch dim
+  for (const auto* v : {&c.inputs, &c.outputs, &c.mask_specs})
+    for (const auto& f : *v)
+      for (const auto& d : f.dims)
+        if (std::find(c.batch.begin(), c.batch.end(), d) == c.batch.end())
+          throw HookError(c.site + ": field '" + f.name + "' uses dim '" + d + "', not in batch");
   return c;
 }
 
@@ -100,8 +120,13 @@ NamedHook& NamedHook::operator=(NamedHook&&) noexcept = default;
 
 NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
     : mode_(mode_from_string(opts.mode)),
-      on_error_(on_error_from_string(opts.on_error)),
-      contract_(Contract::from_yaml(contract_path)) {
+      on_error_(on_error_from_string(opts.on_error, mode_from_string(opts.mode))),
+      contract_(Contract::from_yaml(contract_path)),
+      max_fallbacks_(opts.max_fallbacks) {
+  // The host was written against one site@version; anything else is refused,
+  // even when off (a wrong contract file is a configuration error).
+  if (!opts.expect.empty() && opts.expect != contract_.key())
+    throw HookError("hook contract is " + contract_.key() + ", the host expects " + opts.expect);
   if (mode_ == Mode::Off) return; // nothing loaded, nothing allocated
 
   const auto& site = contract_.key();
@@ -171,13 +196,28 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
     for (const auto& kv : p["options"])
       cfg.set(kv.first.as<std::string>(), kv.second.as<std::string>());
   std::string path = package_dir_;
+  if (!cfg.get("python_path").empty()) {   // the package's own entries, relative to the package
+    std::stringstream ss(cfg.get("python_path"));
+    for (std::string e; std::getline(ss, e, ':');)
+      if (!e.empty()) path += ":" + (fs::path(e).is_absolute() ? e : (fs::path(package_dir_) / e).string());
+  }
   if (!opts.python_path.empty()) path += ":" + opts.python_path;
-  if (!cfg.get("python_path").empty()) path += ":" + cfg.get("python_path");
   cfg.set("python_path", path);
   inf::BackendType type = backend == "python"     ? inf::BackendType::PYTHON
                           : backend == "libtorch" ? inf::BackendType::LIBTORCH
                           : backend == "stub"     ? inf::BackendType::STUB
                                                   : throw HookError(site + ": unknown backend " + backend);
+  if (type == inf::BackendType::PYTHON) {
+    // Python caches modules by name: a second package with the same module name
+    // would silently run the first one's code. Refuse instead.
+    static std::map<std::string, std::string> loaded; // module -> package dir
+    const auto mod = cfg.get("python_module");
+    const auto here = fs::weakly_canonical(fs::path(package_dir_)).string();
+    auto [it, fresh] = loaded.emplace(mod, here);
+    if (!fresh && it->second != here)
+      throw HookError(site + ": python module '" + mod + "' is already loaded from package " +
+                      it->second + "; rename the module in one of the packages");
+  }
   stub_ = type == inf::BackendType::STUB;
   backend_ = inf::create_backend(type, cfg);
 }
@@ -190,9 +230,33 @@ std::string NamedHook::provenance() const {
   return s.str();
 }
 
+void NamedHook::set_dims(const std::map<std::string, std::int64_t>& sizes) {
+  for (const auto& d : contract_.batch)
+    if (!sizes.count(d)) throw HookError(contract_.site + ": set_dims: no size for '" + d + "'");
+  sizes_ = sizes;
+}
+
+// The array shape of a field: its dims (after set_dims), or the flat [n].
+std::vector<std::int64_t> NamedHook::shape_of(const FieldSpec& f, std::int64_t n) const {
+  if (!contract_.has_dims) return {n};
+  if (sizes_.empty()) throw HookError(contract_.site + ": this contract has dims: call set_dims() first");
+  std::vector<std::int64_t> s;
+  for (const auto& d : f.dims.empty() ? contract_.batch : f.dims) s.push_back(sizes_.at(d));
+  return s;
+}
+
 std::span<double> NamedHook::input(const std::string& name, std::int64_t n) {
-  if (!contract_.find(contract_.inputs, name))
-    throw HookError(contract_.site + ": '" + name + "' is not an input");
+  const auto* f = contract_.find(contract_.inputs, name);
+  if (!f) throw HookError(contract_.site + ": '" + name + "' is not an input");
+  if (contract_.has_dims) {
+    std::int64_t want = 1;
+    for (auto s : shape_of(*f, 0)) want *= s;
+    if (n >= 0 && n != want)
+      throw HookError(contract_.site + ": input '" + name + "' has " + std::to_string(want) +
+                      " points by its dims, the host gives " + std::to_string(n));
+    n = want;
+  }
+  if (n < 0) throw HookError(contract_.site + ": input(name, n) needs n for a contract without dims");
   auto& v = in_[name];
   v.resize(static_cast<std::size_t>(n));
   return v;
@@ -213,20 +277,42 @@ std::span<const double> NamedHook::output(const std::string& name) const {
   auto it = out_.find(name);
   if (it == out_.end())
     throw HookError(contract_.site + ": no output '" + name + "' (run() first?)");
-  return {it->second.data(), static_cast<std::size_t>(n_)};
+  if (!ready_) return {}; // rejected or failed: nothing to read
+  return {it->second.data(), it->second.size()};
+}
+
+bool NamedHook::run() {
+  if (!contract_.has_dims) throw HookError(contract_.site + ": run() without n needs a contract with dims");
+  return run_impl(-1);
 }
 
 bool NamedHook::run(std::int64_t n) {
+  if (contract_.has_dims && n >= 0) {
+    // Fortran/C callers pass n; with dims it must agree with the batch size
+    return run_impl(-1);
+  }
+  return run_impl(n);
+}
+
+bool NamedHook::run_impl(std::int64_t n) {
   if (!active()) throw HookError(contract_.site + ": run() on an inactive hook");
-  n_ = 0; // outputs are unavailable until this call has checked its inputs
+  ready_ = false; // outputs are unavailable until this call has passed its checks
+  n_ = 0;
   inf::TensorMap in, out;
-  const std::vector<std::int64_t> dims{n};
+  auto count = [](const std::vector<std::int64_t>& s) {
+    std::int64_t c = 1;
+    for (auto x : s) c *= x;
+    return c;
+  };
+  std::int64_t total = 0;
   for (const auto& f : contract_.inputs) {
     auto& v = in_[f.name];
-    if (static_cast<std::int64_t>(v.size()) != n)
+    const auto shape = shape_of(f, n);
+    if (static_cast<std::int64_t>(v.size()) != count(shape))
       throw HookError(contract_.site + ": input '" + f.name + "' has " +
-                      std::to_string(v.size()) + " points, run() got " + std::to_string(n));
-    in.wrap(f.name, e3sm::emulator::ConstFieldView(std::span<const double>(v)), dims);
+                      std::to_string(v.size()) + " points, expected " + std::to_string(count(shape)));
+    in.wrap(f.name, e3sm::emulator::ConstFieldView(std::span<const double>(v)), shape);
+    total = std::max(total, count(shape));
   }
   std::vector<std::vector<double>> pbuf; // params as 1-element arrays
   pbuf.reserve(contract_.params.size());
@@ -237,19 +323,22 @@ bool NamedHook::run(std::int64_t n) {
     in.wrap(f.name, e3sm::emulator::ConstFieldView(std::span<const double>(pbuf.back())), {1});
   }
   auto outs = contract_.outputs;
-  for (const auto& m : contract_.masks) outs.push_back({m, "1", 0.0, 1.0});
+  for (const auto& m : contract_.mask_specs) outs.push_back(m);
   // Outputs start as NaN, so an output the package forgets to write fails the
   // finite check instead of silently committing zeros (stub: zeros, by design).
   for (const auto& f : outs) {
     auto& v = out_[f.name];
-    v.assign(static_cast<std::size_t>(n), stub_ ? 0.0 : std::numeric_limits<double>::quiet_NaN());
-    out.wrap(f.name, e3sm::emulator::FieldView(std::span<double>(v)), dims);
+    const auto shape = shape_of(f, n);
+    v.assign(static_cast<std::size_t>(count(shape)), stub_ ? 0.0 : std::numeric_limits<double>::quiet_NaN());
+    out.wrap(f.name, e3sm::emulator::FieldView(std::span<double>(v)), shape);
+    total = std::max(total, count(shape));
   }
+  if (n < 0) n = total;
   n_ = n;
 
   ++stats_.calls;
   stats_.points += n;
-  if (n == 0) return true; // empty batches are legal
+  if (total == 0) { ready_ = true; return true; } // empty batches are legal
 
   const auto t0 = std::chrono::steady_clock::now();
   bool ok = false;
@@ -263,21 +352,24 @@ bool NamedHook::run(std::int64_t n) {
 
   // Check every output before the host may commit anything. One branch-light
   // pass per output (a NaN fails both comparisons); only on failure a second
-  // pass finds the first bad point for the message.
+  // pass finds the first bad point for the message. Comparisons with NaN raise
+  // FE_INVALID, so floating-point traps are masked here.
+  e3sm::emulator::inference::FpeGuard no_fpe;
   for (const auto& f : outs) {
     if (!why.empty()) break;
     const auto& v = out_[f.name];
+    const auto len = static_cast<std::int64_t>(v.size());
     const bool is_mask = std::find(contract_.masks.begin(), contract_.masks.end(), f.name) != contract_.masks.end();
     const double lo = f.min.value_or(-std::numeric_limits<double>::max());
     const double hi = f.max.value_or(std::numeric_limits<double>::max());
     bool bad = false;
     if (is_mask) {
-      for (std::int64_t i = 0; i < n; ++i) bad |= !(v[i] == 0.0 || v[i] == 1.0);
+      for (std::int64_t i = 0; i < len; ++i) bad |= !(v[i] == 0.0 || v[i] == 1.0);
     } else {
-      for (std::int64_t i = 0; i < n; ++i) bad |= !(v[i] >= lo && v[i] <= hi);
+      for (std::int64_t i = 0; i < len; ++i) bad |= !(v[i] >= lo && v[i] <= hi);
     }
     if (!bad) continue;
-    for (std::int64_t i = 0; i < n; ++i) {
+    for (std::int64_t i = 0; i < len; ++i) {
       const double x = v[i];
       if (!std::isfinite(x)) why = f.name + " is not finite";
       else if (is_mask && x != 0.0 && x != 1.0) why = f.name + " is not 0/1";
@@ -290,14 +382,18 @@ bool NamedHook::run(std::int64_t n) {
     }
   }
   if (!ok && why.empty()) why = "backend reported failure";
-  if (why.empty()) return true;
+  if (why.empty()) { ready_ = true; return true; }
 
-  if (on_error_ == OnError::Abort)
-    throw HookError(contract_.site + ": " + why + " [on_error=abort]");
-  ++stats_.fallbacks;
   // Zero every output (not only the masks), so that no NaN reaches host
   // arithmetic, even masked arithmetic under FPE traps.
   for (auto& [name, v] : out_) std::fill(v.begin(), v.end(), 0.0);
+  if (on_error_ == OnError::Abort)
+    throw HookError(contract_.site + ": " + why + " [on_error=abort]");
+  ++stats_.fallbacks;
+  if (max_fallbacks_ >= 0 && stats_.fallbacks > max_fallbacks_)
+    throw HookError(contract_.site + ": " + why + " [fallback " + std::to_string(stats_.fallbacks) +
+                    " exceeds max_fallbacks=" + std::to_string(max_fallbacks_) + "]");
+  ready_ = true; // zeroed outputs, masks 0: the host commits native
   return false;
 }
 

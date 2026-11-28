@@ -266,7 +266,7 @@ be lost if SCREAM_HACK_XML is not enabled.
         <warm_rain doc="Named hook p3.warm_rain: warm-rain collision rates from a package. Contract: src/physics/p3/hooks/warm_rain.yaml. Requires EAMXX_ENABLE_INFERENCE">
           <mode type="string" valid_values="off,shadow,replace" doc="off: P3 only; shadow: the hook runs, its rates go to the p3_hook_* fields only; replace: P3 commits them where the hook's masks say so">off</mode>
           <package type="string" doc="Directory of the package (with package.yaml)"></package>
-          <on_error type="string" valid_values="abort,native" doc="If the hook's outputs fail the checks: stop, or use P3's rates for that step">abort</on_error>
+          <on_error type="string" valid_values="auto,abort,native" doc="If the hook's outputs fail the checks: stop, or use P3's rates for that step; auto = abort in replace, native in shadow">auto</on_error>
           <autoconv_fallback_scale type="real" doc="Factor on P3's autoconversion where the hook's use_cloud mask is 0 (replace mode)">1.0</autoconv_fallback_scale>
           <cloud_self_collection type="logical" doc="Use the hook's droplet self-collection (it is zero in P3)">true</cloud_self_collection>
           <skip_native type="logical" doc="P3 computes no warm-rain rates and commits the hook's everywhere, whatever its masks say (replace mode, on_error abort)">false</skip_native>

@@ -90,6 +90,7 @@ TEST_CASE("python package: values, masks, params, provenance", "[hooks][python]"
 }
 
 TEST_CASE("python package: NaN aborts or falls back, never silently", "[hooks][python]") {
+  // (explicit on_error; see the "auto" test for the default)
   {
     NamedHook h(kContract, opts("replace", "toy_pkg", "abort"));
     fill(h, {1.0, -500.0});
@@ -131,6 +132,67 @@ TEST_CASE("a failed run leaves no stale output span", "[hooks][python]") {
   REQUIRE(h.run(4));
   REQUIRE_THROWS_AS(h.run(100), HookError); // inputs have 4 points
   REQUIRE(h.output("y").size() == 0);
+}
+
+TEST_CASE("the host's expected site@version is enforced", "[hooks]") {
+  HookOptions o = opts("off", "stub_pkg");
+  o.expect = "test.toy@2";
+  REQUIRE_THROWS_WITH(NamedHook(kContract, o), Catch::Contains("expects test.toy@2"));
+  o.expect = "test.toy@1";
+  REQUIRE_NOTHROW(NamedHook(kContract, o));
+}
+
+TEST_CASE("on_error auto: shadow never stops the run, replace does", "[hooks][python]") {
+  {
+    NamedHook h(kContract, opts("shadow", "toy_pkg", "auto"));
+    fill(h, {1.0, -500.0});
+    REQUIRE_FALSE(h.run(2));
+  }
+  {
+    NamedHook h(kContract, opts("replace", "toy_pkg", "auto"));
+    fill(h, {1.0, -500.0});
+    REQUIRE_THROWS_AS(h.run(2), HookError);
+    REQUIRE(h.output("y").size() == 0); // rejected outputs are not readable
+  }
+}
+
+TEST_CASE("max_fallbacks turns repeated fallbacks into an abort", "[hooks][python]") {
+  HookOptions o = opts("replace", "toy_pkg", "native");
+  o.max_fallbacks = 1;
+  NamedHook h(kContract, o);
+  fill(h, {1.0, -500.0});
+  REQUIRE_FALSE(h.run(2));
+  REQUIRE_THROWS_WITH(h.run(2), Catch::Contains("max_fallbacks"));
+}
+
+TEST_CASE("per-field dims: shaped arrays, per-column fields and masks", "[hooks][python]") {
+  NamedHook h(F + "/column.yaml", opts("replace", "column_pkg"));
+  REQUIRE(h.contract().has_dims);
+  REQUIRE_THROWS_WITH(h.input("t"), Catch::Contains("set_dims"));
+  h.set_dims({{"ncol", 3}, {"nlev", 4}});
+  auto t = h.input("t");
+  auto ts = h.input("tsfc");
+  REQUIRE(t.size() == 12);
+  REQUIRE(ts.size() == 3);
+  REQUIRE_THROWS_AS(h.input("t", 5), HookError); // the host's count must match the dims
+  for (int i = 0; i < 3; ++i) {
+    ts[i] = i == 1 ? -1.0 : 1.0;
+    for (int k = 0; k < 4; ++k) t[i * 4 + k] = 10.0 * i + k; // last dim fastest
+  }
+  h.set_param("dt", 2.0);
+  REQUIRE(h.run());
+  REQUIRE(h.output("tend").size() == 12);
+  REQUIRE(h.output("colsum").size() == 3);
+  REQUIRE(h.output("tend")[4 + 2] == (12.0 - (-1.0)) * 2.0);
+  REQUIRE(h.output("colsum")[0] == ((0 + 1 + 2 + 3) - 4 * 1.0) * 2.0);
+  REQUIRE(h.output("ok")[1] == 0.0);
+  REQUIRE(h.output("ok")[2] == 1.0);
+}
+
+TEST_CASE("two packages with the same python module name are refused", "[hooks][python]") {
+  NamedHook a(kContract, opts("shadow", "toy_pkg"));
+  REQUIRE_THROWS_WITH(NamedHook(kContract, opts("shadow", "toy_dup_pkg")),
+                      Catch::Contains("already loaded from package"));
 }
 
 TEST_CASE("python package: output range is checked", "[hooks][python]") {

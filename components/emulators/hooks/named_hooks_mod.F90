@@ -12,7 +12,7 @@ module named_hooks_mod
     type(c_ptr) :: h = c_null_ptr
   end type
 
-  public :: hook_create, hook_destroy, hook_mode, hook_active, hook_set_input, &
+  public :: hook_create, hook_destroy, hook_mode, hook_active, hook_set_input, hook_set_dim, &
             hook_set_param, hook_run, hook_get_output, hook_provenance, hook_error_message
 
   interface
@@ -35,6 +35,12 @@ module named_hooks_mod
       type(c_ptr), value :: h
       character(kind=c_char), intent(in) :: name(*)
       real(c_double), intent(in) :: x(*)
+      integer(c_int64_t), value :: n
+    end function
+    integer(c_int) function c_hook_set_dim(h, name, n) bind(C, name="hook_set_dim")
+      import :: c_int, c_ptr, c_char, c_int64_t
+      type(c_ptr), value :: h
+      character(kind=c_char), intent(in) :: name(*)
       integer(c_int64_t), value :: n
     end function
     integer(c_int) function c_hook_set_param(h, name, v) bind(C, name="hook_set_param")
@@ -120,6 +126,17 @@ contains
     real(c_double), intent(in), contiguous :: x(:)
     integer, intent(out) :: ierr
     ierr = c_hook_set_input(hook%h, cstr(name), x, int(size(x), c_int64_t))
+  end subroutine
+
+  !> Size of a named dim (contracts whose fields declare dims). Fortran arrays
+  !> passed later are flattened with the LAST contract dim fastest, i.e. a
+  !> contract field with dims [ncol, nlev] is a Fortran array x(nlev, ncol).
+  subroutine hook_set_dim(hook, name, n, ierr)
+    type(named_hook_t), intent(in) :: hook
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: n
+    integer, intent(out) :: ierr
+    ierr = c_hook_set_dim(hook%h, cstr(name), int(n, c_int64_t))
   end subroutine
 
   subroutine hook_set_param(hook, name, v, ierr)
