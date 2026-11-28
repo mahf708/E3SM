@@ -35,6 +35,9 @@ module controlMod
   use SharedParamsMod         , only: anoxia_wtsat
   use CanopyStateType         , only: perchroot, perchroot_alt
   use CanopyHydrologyMod      , only: CanopyHydrology_readnl
+#ifdef ELM_NAMED_HOOKS
+  use ElmHooksMod             , only: elm_hooks_readnl
+#endif
   use SurfaceAlbedoType       , only: albice, lake_melt_icealb
   use UrbanParamsType         , only: urban_hac, urban_traffic
   use FrictionVelocityMod     , only: implicit_stress, atm_gustiness, force_land_gustiness
@@ -641,6 +644,10 @@ contains
     call init_hydrology( NLFilename )
 
     call CanopyHydrology_readnl( NLFilename )
+
+#ifdef ELM_NAMED_HOOKS
+    call elm_hooks_readnl( NLFilename )
+#endif
 
     ! ----------------------------------------------------------------------
     ! Broadcast all control information if appropriate

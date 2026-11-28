@@ -1,0 +1,46 @@
+# Named-hook contract (RFC 0001). Read by the hook runtime (components/emulators/hooks)
+# and by the ELM site adapter (StomatalHookMod.F90). Keys the prototype runtime parses:
+# site, version, granularity, inputs/params/outputs {units, min, max}, masks. The rest is
+# documentation that reviewers check against the host code.
+site: elm.photosynthesis.stomatal_conductance
+version: 1
+owner: elm-biogeophys
+doc: >
+  Leaf stomatal conductance to water vapour for one leaf class (sunlit or shaded) of one
+  canopy layer of one patch, GIVEN the net assimilation and leaf-surface CO2 of ELM's own
+  converged Ball-Berry/ci solution. The hook does not take part in the ci iteration
+  (hybrid/brent/ci_func): that would be an in-kernel call, which RFC 0001 rules out.
+granularity: pointwise
+batch: [leaf]            # one point per (patch in filterp, layer iv <= nrad(p), par_z > 0), in filter order
+call:
+  stage: Photosynthesis, after the ci solve and before the canopy sum (rs_z -> rssun/rssha)
+  per: once per leaf class (sun, sha) per leaf-temperature iteration of CanopyFluxes (3 to 41 per step)
+  not_called_from: PhotosynthesisHydraulicStress (use_hydrstress), FATES
+inputs:
+  an:    {units: umol m-2 s-1, doc: "net leaf photosynthesis (CO2), native solution; may be < 0"}
+  cs:    {units: Pa,           doc: "CO2 partial pressure at the leaf surface = max(cair - 1.4/gb*an*pbot, 1e-6)"}
+  ea:    {units: Pa,           doc: "vapour pressure of canopy air, min(eair, esat)"}
+  esat:  {units: Pa,           doc: "saturation vapour pressure at leaf temperature t_veg"}
+  gb:    {units: umol m-2 s-1, doc: "leaf boundary-layer conductance to H2O"}
+  pbot:  {units: Pa,           doc: "atmospheric pressure (topounit)"}
+  tveg:  {units: K,            doc: "leaf temperature of the current iteration"}
+  btran: {units: "1",          doc: "soil-water transpiration factor, 0..1"}
+  par:   {units: W m-2,        doc: "PAR absorbed per unit LAI by this leaf class; > 0 for every point sent"}
+  c3:    {units: "1",          doc: "1 = C3 pathway, 0 = C4 (categorical, sent as a double)"}
+params:
+  sunlit: {units: "1", doc: "1 if this call is the sunlit leaf class, 0 if shaded (one value per call)"}
+outputs:
+  gs:    {units: umol m-2 s-1, kind: state, min: 0.0, max: 1.0e+7,
+          doc: "stomatal conductance to H2O; ELM's gs_mol"}
+masks:
+  valid: {doc: "hook gs may be committed here; elsewhere ELM keeps its native gs"}
+host:
+  where_mask_false: native
+  not_sent: night leaves (par_z <= 0) keep the native rs = min(rsmax0, cf/bbb)
+  commits: [gs_mol, rs_z, ci_z]   # ci_z is re-diagnosed from the committed gs with the native formula
+  does_not_change: [an, ag, psn_z, lmr_z, rh_leaf]   # assimilation stays the native Ball-Berry solution
+  limiters:
+    - gs >= 1 umol m-2 s-1 (the hard floor ELM applies to bbb)
+    - rs_z = min(cf/gs, rsmax0), rsmax0 = 2e4 s m-1 (the native statement, all modes)
+  diagnostics: [GSSUN_HOOK, GSSHA_HOOK]   # raw hook gs (before limiters) where valid, layer 1
+  conserves: []          # no budget is closed at this site; energy/water closure is downstream in CanopyFluxes

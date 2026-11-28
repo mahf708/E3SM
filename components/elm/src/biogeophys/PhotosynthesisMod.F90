@@ -39,6 +39,11 @@ module  PhotosynthesisMod
   use ColumnDataType      , only : col_es, col_ws, col_wf
   use SoilStateType       , only : soilstate_type
   use WaterfluxType       , only : waterflux_type
+#ifdef ELM_NAMED_HOOKS
+  use ElmHooksMod         , only : elm_hooks, elm_hook_index
+  use StomatalHookMod     , only : stomatal_hook_site
+  use spmdMod             , only : masterproc
+#endif
   !
   implicit none
   save
@@ -359,6 +364,12 @@ contains
     real(r8) :: sum_nscaler
     real(r8) :: total_lai
     integer  :: rad_layers_patch
+#ifdef ELM_NAMED_HOOKS
+    integer  :: ihook                  ! index of the stomatal conductance hook, 0 if off
+    integer  :: hook_ierr
+    character(len=512) :: hook_msg
+    real(r8) , pointer :: gs_hook     (:)
+#endif
     !------------------------------------------------------------------------------
     ! Temperature and soil water response functions
 
@@ -923,6 +934,41 @@ contains
             end if    ! night or day if branch
          end do       ! canopy layer loop
       end do          ! patch loop
+
+#ifdef ELM_NAMED_HOOKS
+      !==============================================================================!
+      ! Named hook elm.photosynthesis.stomatal_conductance@1 (RFC 0001), contract in
+      ! hooks/stomatal_conductance.yaml. One out-of-kernel call for all daytime
+      ! leaves of the filter, after the native solve and before the canopy sum.
+      ! off: not called. shadow: hook gs -> GSSUN_HOOK/GSSHA_HOOK only.
+      ! replace: gs_mol, rs_z (with the min(..,rsmax0) limiter) and ci_z are
+      ! recomputed from the hook gs where its mask holds; an is not changed.
+      !==============================================================================!
+
+      ihook = elm_hook_index('elm.photosynthesis.stomatal_conductance')
+      if (ihook > 0) then
+         if (phase == 'sun') then
+            gs_hook => photosyns_vars%gs_hook_sun_patch
+         else
+            gs_hook => photosyns_vars%gs_hook_sha_patch
+         end if
+         call stomatal_hook_site(elm_hooks(ihook), bounds%begp, bounds%endp, bounds%begt, &
+              fn, filterp, phase == 'sun', rsmax0, rgas, spval, &
+              veg_pp%topounit(bounds%begp:bounds%endp), nrad(bounds%begp:bounds%endp), &
+              c3flag(bounds%begp:bounds%endp), par_z(bounds%begp:bounds%endp,:), &
+              an(bounds%begp:bounds%endp,:), gb_mol(bounds%begp:bounds%endp), &
+              cair(bounds%begp:bounds%endp), eair(bounds%begp:bounds%endp), &
+              esat_tv(bounds%begp:bounds%endp), forc_pbot(bounds%begt:bounds%endt), &
+              tgcm(bounds%begp:bounds%endp), t_veg(bounds%begp:bounds%endp), &
+              btran(bounds%begp:bounds%endp), gs_mol(bounds%begp:bounds%endp,:), &
+              rs_z(bounds%begp:bounds%endp,:), ci_z(bounds%begp:bounds%endp,:), &
+              gs_hook(bounds%begp:bounds%endp), hook_ierr, hook_msg, &
+              log_unit=merge(iulog, -1, masterproc))
+         if (hook_ierr /= 0) then
+            call endrun(msg='named hook: '//trim(hook_msg)//errmsg(__FILE__, __LINE__))
+         end if
+      end if
+#endif
 
       !==============================================================================!
       ! Canopy photosynthesis and stomatal conductance

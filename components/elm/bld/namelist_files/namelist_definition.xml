@@ -1831,6 +1831,45 @@ Set to alblak values (0.6, 0.4) to keep albedo constant for ice-covered lakes wi
 </entry>
 
 <!-- ========================================================================================  -->
+<!-- Named hooks (RFC 0001); read only when ELM is built with -DELM_NAMED_HOOKS                -->
+<!-- ========================================================================================  -->
+
+<entry id="hook_sites" type="char*128(8)" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+Named-hook sites to configure, e.g. 'elm.photosynthesis.stomatal_conductance'.
+</entry>
+
+<entry id="hook_modes" type="char*16(8)" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+Mode of each site in hook_sites: off (default), shadow or replace.
+</entry>
+
+<entry id="hook_packages" type="char*512(8)" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+Package directory (holding package.yaml) for each site in hook_sites.
+</entry>
+
+<entry id="hook_contracts" type="char*512(8)" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+Contract YAML of each site in hook_sites (in the source tree next to the scheme).
+</entry>
+
+<entry id="hook_on_error" type="char*16(8)" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+What to do when a hook output fails its checks: abort (default) or native.
+</entry>
+
+<entry id="hook_python_path" type="char*1024" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+Extra python path (site-packages) for packages with the python backend.
+</entry>
+
+<entry id="hook_python_home" type="char*1024" category="elm_physics"
+       group="hooks_nl" valid_values="" >
+Python prefix, exported as PYTHONHOME before the embedded interpreter starts (python backend).
+</entry>
+
+<!-- ========================================================================================  -->
 <!-- namelist elements associated with the Hydrology1Mod                                       -->
 <!-- ========================================================================================  -->
 
