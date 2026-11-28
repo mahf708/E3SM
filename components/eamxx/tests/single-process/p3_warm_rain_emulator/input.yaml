@@ -18,6 +18,7 @@ eamxx:
     hooks:
       warm_rain:
         mode: ${HOOK_MODE}
+        version: ${HOOK_VERSION}
         package: ${PACKAGE}
         on_error: ${ON_ERROR}
         autoconv_fallback_scale: ${FALLBACK_SCALE}

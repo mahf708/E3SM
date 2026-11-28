@@ -47,6 +47,8 @@ macro (CreateCase CASE MODE PACKAGE FALLBACK_SCALE RANKS)
     set (PACKAGE ${SDM_PACKAGE})
   elseif ("${PACKAGE}" STREQUAL "native")
     set (PACKAGE ${CMAKE_CURRENT_SOURCE_DIR}/p3_native)
+  elseif ("${PACKAGE}" STREQUAL "native_v2")
+    set (PACKAGE ${CMAKE_CURRENT_SOURCE_DIR}/p3_native_v2)
   elseif ("${PACKAGE}" STREQUAL "none")
     set (PACKAGE "")
   else ()
@@ -60,6 +62,10 @@ macro (CreateCase CASE MODE PACKAGE FALLBACK_SCALE RANKS)
   endif()
   if (${ARGC} GREATER 6)
     set (ON_ERROR ${ARGV6})
+  endif()
+  set (HOOK_VERSION 1)
+  if (${ARGC} GREATER 7)
+    set (HOOK_VERSION ${ARGV7})
   endif()
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/input.yaml ${CMAKE_CURRENT_BINARY_DIR}/input_${CASE}.yaml)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/output.yaml ${CMAKE_CURRENT_BINARY_DIR}/output_${CASE}.yaml)
@@ -148,6 +154,22 @@ add_test (NAME ${TEST_BASE_NAME}_native_shadow_report
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(${TEST_BASE_NAME}_native_shadow_report PROPERTIES
   LABELS "p3;physics" FIXTURES_REQUIRED "${TEST_BASE_NAME}_native_shadow_np1_omp1")
+
+# The same with contract @2, which adds cloud and rain fractions: the replica can now
+# compute in-cloud rates as P3 does. What remains is P3's in-step adjustments.
+CreateCase(native_v2_shadow shadow native_v2 1.0 1 false abort 2)
+CompareCases(native_v2_shadow_vs_stock native_v2_shadow 1 stock 1)
+add_test (NAME ${TEST_BASE_NAME}_native_v2_shadow_report
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_native.py
+          ${TEST_BASE_NAME}_native_v2_shadow.INSTANT.nsteps_x1.np1.${RUN_T0}.nc
+          ${SCREAM_DATA_DIR}/init/${EAMxx_tests_IC_FILE_72lev}
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(${TEST_BASE_NAME}_native_v2_shadow_report PROPERTIES
+  LABELS "p3;physics" FIXTURES_REQUIRED "${TEST_BASE_NAME}_native_v2_shadow_np1_omp1")
+# A @1 package is refused by a @2 host (versioning in practice)
+CreateCase(v1_pkg_v2_host shadow native 1.0 1 false abort 2)
+set_tests_properties(${TEST_BASE_NAME}_v1_pkg_v2_host PROPERTIES
+  PASS_REGULAR_EXPRESSION "p3.warm_rain@2: package implements")
 
 # The SDM-trained emulator, with the autoconversion fallback its authors suggest.
 # torch does not always compute a grid point in exactly the same way in batches of

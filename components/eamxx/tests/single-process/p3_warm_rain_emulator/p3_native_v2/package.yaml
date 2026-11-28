@@ -1,0 +1,9 @@
+# P3's own warm-rain formulas as a package: the "native replica" test of call.stage (shadow only)
+implements: p3.warm_rain@2
+backend: python
+options: {python_module: p3_native, host: eamxx, incloud: "1", python_path: ../p3_native}
+batch_invariant: true
+units: {qc: kg kg-1, nc: kg-1, qr: kg kg-1, nr: kg-1, rho: kg m-3, cld_frac_l: "1", cld_frac_r: "1", inv_qc_relvar: "1", dt: s,
+        qc2qr_autoconv_tend: kg kg-1 s-1, qc2qr_accret_tend: kg kg-1 s-1,
+        ncautr: kg-1 s-1, nc2nr_autoconv_tend: kg-1 s-1, nc_accret_tend: kg-1 s-1,
+        nc_selfcollect_tend: kg-1 s-1, nr_selfcollect_tend: kg-1 s-1}

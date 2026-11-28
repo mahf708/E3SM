@@ -34,6 +34,8 @@
  *                            replace, native in shadow)
  *   autoconv_fallback_scale  factor on P3's autoconversion where use_cloud = 0 (1)
  *   cloud_self_collection    use the hook's droplet self-collection   (true)
+ *   version                  1 or 2 (contract version; @2 adds cld_frac_l, cld_frac_r,
+ *                            inv_qc_relvar)                         (1)
  *   skip_native              P3 computes no warm-rain rates, and uses the hook's
  *                            everywhere, whatever its masks say      (false)
  */
@@ -44,9 +46,10 @@ namespace scream
 #ifdef EAMXX_HAS_INFERENCE
 
 namespace {
-constexpr int num_inputs  = 5;
+constexpr int num_inputs  = 8;   // p3.warm_rain@1 uses the first 5; @2 all 8
 constexpr int num_outputs = 9;
-const std::array<const char*, num_inputs> input_names = {"qc", "nc", "qr", "nr", "rho"};
+const std::array<const char*, num_inputs> input_names = {"qc", "nc", "qr", "nr", "rho",
+                                                         "cld_frac_l", "cld_frac_r", "inv_qc_relvar"};
 const std::array<const char*, num_outputs> output_names = {
   "qc2qr_autoconv_tend", "qc2qr_accret_tend", "ncautr", "nc2nr_autoconv_tend", "nc_accret_tend",
   "nc_selfcollect_tend", "nr_selfcollect_tend", "use_cloud", "use_rain"};
@@ -60,6 +63,7 @@ struct P3Microphysics::WarmRainEmulator {
   using buffer_t = Kokkos::View<double***, Kokkos::LayoutRight, DefaultDevice>;
 
   e3sm::hooks::NamedHook hook;
+  int n_in = 5;      // inputs of the contract version in use (@1: 5, @2: 8)
   buffer_t in, out;
   buffer_t::host_mirror_type in_h, out_h;
 };
@@ -81,7 +85,10 @@ void P3Microphysics::init_warm_rain_emulator ()
   };
   opts.package  = get("package", "");
   opts.on_error = get("on_error", "auto");
-  opts.expect   = "p3.warm_rain@1";   // what this code implements
+  // This code implements p3.warm_rain@1 and @2 (@2 adds cloud/rain fractions)
+  const int version = p.isParameter("version") ? p.get<int>("version") : 1;
+  EKAT_REQUIRE_MSG (version == 1 || version == 2, "[P3Microphysics] Error! hooks.warm_rain.version must be 1 or 2.\n");
+  opts.expect   = "p3.warm_rain@" + std::to_string(version);
   EKAT_REQUIRE_MSG (not runtime_options.warm_rain_emulator_replaces_p3 or opts.on_error != "native",
       "[P3Microphysics] Error! hooks.warm_rain.skip_native needs on_error: abort (there is no native to fall back to).\n");
   // The python is the one EAMxx was configured with. Embedded, it needs to be told
@@ -92,7 +99,9 @@ void P3Microphysics::init_warm_rain_emulator ()
 
   auto emu = std::make_shared<WarmRainEmulator>();
   try {
-    emu->hook = e3sm::hooks::NamedHook(std::string(P3_HOOKS_DIR) + "/warm_rain.yaml", opts);
+    emu->hook = e3sm::hooks::NamedHook(std::string(P3_HOOKS_DIR) +
+                                       (version == 1 ? "/warm_rain.yaml" : "/warm_rain_v2.yaml"), opts);
+    emu->n_in = version == 1 ? 5 : 8;
   } catch (const std::exception& e) {
     EKAT_ERROR_MSG ("[P3Microphysics] Error! p3.warm_rain hook: " + std::string(e.what()) + "\n");
   }
@@ -162,6 +171,8 @@ void P3Microphysics::run_warm_rain_emulator ()
     const auto cld_frac_l     = diag_inputs.cld_frac_l;
     const auto nccn           = diag_inputs.nccn;
     const auto nc_nuceat_tend = diag_inputs.nc_nuceat_tend;
+    const auto cld_frac_r     = diag_inputs.cld_frac_r;
+    const auto inv_qc_relvar  = diag_inputs.inv_qc_relvar;
     const bool predict_nc     = infrastructure.predictNc;
     const bool prescribed_ccn = infrastructure.prescribedCCN;
     const Real dt             = infrastructure.dt;
@@ -216,6 +227,9 @@ void P3Microphysics::run_warm_rain_emulator ()
           in(2,i,k) = qr_p[s];
           in(3,i,k) = nr_p[s];
           in(4,i,k) = rho[s];
+          in(5,i,k) = cld_frac_l(i,p)[s];      // (@2 only)
+          in(6,i,k) = cld_frac_r(i,p)[s];
+          in(7,i,k) = inv_qc_relvar(i,p)[s];
         }
       }
     });
@@ -227,7 +241,7 @@ void P3Microphysics::run_warm_rain_emulator ()
   const std::int64_t npts = static_cast<std::int64_t>(ncol) * nlev;
   bool usable = true;
   try {
-    for (int n=0; n<num_inputs; ++n) {
+    for (int n=0; n<emu.n_in; ++n) {
       auto buf = emu.hook.input(input_names[n], npts);
       std::copy(emu.in_h.data() + n*npts, emu.in_h.data() + (n+1)*npts, buf.begin());
     }

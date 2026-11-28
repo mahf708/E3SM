@@ -1,0 +1,59 @@
+# Named-hook contract (RFC 0001) for P3's warm-rain collision processes, version 2:
+# adds the cloud and rain fractions (and qc relative variance) P3 uses to turn
+# cell averages into in-cloud values. Found missing in @1 by the native-replica test.
+# The same contract is implemented by EAMxx (C++) and EAM (Fortran): a package
+# for p3.warm_rain@1 runs unchanged in both.
+site: p3.warm_rain
+version: 2
+owner: P3 (EAMxx and EAM)
+doc: >
+  Rates of the four warm-rain collision processes: autoconversion, accretion,
+  droplet self-collection, rain self-collection. Called once per P3 step,
+  before p3_main, outside any kernel, on the state P3 computes its own rates
+  from (after the adjustments of p3_main_part1).
+granularity: pointwise          # every (column, level) is independent
+batch: [ncol, nlev]             # flattened to n = ncol*nlev, level fastest
+call: {stage: before p3_main, per: p3 step}
+
+inputs:                         # cell averages, dry mixing ratios
+  qc:  {units: kg kg-1}
+  nc:  {units: kg-1}
+  qr:  {units: kg kg-1}
+  nr:  {units: kg-1}
+  rho: {units: kg m-3}          # dry air density
+  cld_frac_l: {units: "1", min: 0.0, max: 1.0}   # liquid cloud fraction (P3's, after its floor)
+  cld_frac_r: {units: "1", min: 0.0, max: 1.0}   # rain (precipitation) fraction
+  inv_qc_relvar: {units: "1"}                     # 1 / relative variance of qc (subgrid scaling)
+
+params:
+  dt:  {units: s}               # P3 step; packages trained on another period must check it
+
+outputs:                        # cell averages, P3's signs; bounds are checked before commit
+  # (signs, plus magnitudes far beyond physical, which also keep single-precision hosts finite)
+  qc2qr_autoconv_tend: {units: kg kg-1 s-1, min: 0.0, max: 1.0e-1}    # sink of qc, source of qr
+  qc2qr_accret_tend:   {units: kg kg-1 s-1, min: 0.0, max: 1.0e-1}
+  ncautr:              {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}   # source of nr by autoconversion
+  nc2nr_autoconv_tend: {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}   # sink of nc by autoconversion
+  nc_accret_tend:      {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}
+  nc_selfcollect_tend: {units: kg-1 s-1,    min: -1.0e+12, max: 0.0}  # added to nc
+  nr_selfcollect_tend: {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}   # subtracted from nr
+
+masks:
+  use_cloud: {doc: 1 where P3 commits the six cloud-side rates}
+  use_rain:  {doc: 1 where P3 commits nr_selfcollect_tend}
+
+host:                           # what P3 promises (reviewed, not machine-checked)
+  commits: "rate = use_x ? hook rate : P3 rate (autoconversion x autoconv_fallback_scale), per process group"
+  where_mask_false: P3's own rate; autoconversion times autoconv_fallback_scale
+  on_fallback: P3's own rates everywhere, unscaled (a rejected batch is not merged)
+  precip_off: with do_precip_off, autoconversion stays 0 whatever the hook says
+  limiters: >
+    Droplet self-collection limited to -nc/dt; rain self-collection limited
+    to nr/dt + min(ncautr, nc2nr_autoconv_tend); then P3's usual conservation
+    checks (cloud_water_conservation, nc_conservation, rain_water_conservation,
+    nr_conservation) in every mode.
+  conserves: [qc + qr]
+  options:
+    autoconv_fallback_scale: factor on P3's autoconversion where use_cloud = 0 (default 1)
+    cloud_self_collection: use the hook's droplet self-collection (default true)
+    skip_native: P3 computes no warm-rain rates and commits the hook's everywhere (needs on_error abort)
