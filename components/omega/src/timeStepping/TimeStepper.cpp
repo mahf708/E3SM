@@ -1119,6 +1119,9 @@ void TimeStepper::prepareNextStep(OceanState *State,
    validateOceanState(State, AuxState, VertCoord::getDefault(), CurLevel);
 
    updateKPPFields(State, CurLevel, CurLevel, CurLevel);
+
+   // Nonlocal tracer flux from the named hook, held fixed over the step
+   Tend->HookNonLocal.update(CurTracerArray);
 }
 
 } // namespace OMEGA

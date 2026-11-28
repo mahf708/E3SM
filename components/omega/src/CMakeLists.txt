@@ -89,6 +89,22 @@ if(GKlib_FOUND)
     )
 endif()
 
+# Named hooks (RFC 0001). The contracts stay next to the schemes in the
+# source tree and are read from there at run time.
+if(OMEGA_ENABLE_HOOKS)
+    target_compile_definitions(
+        OmegaLibFlags
+        INTERFACE
+        OMEGA_ENABLE_HOOKS=1
+        OMEGA_HOOKS_CONTRACT_DIR="${OMEGA_SOURCE_DIR}/src/ocn/hooks"
+    )
+    target_link_libraries(
+        OmegaLibFlags
+        INTERFACE
+        emulator_hooks
+    )
+endif()
+
 # Add source files for the library
 file(GLOB_RECURSE _LIBSRC_FILES analysis/*.cpp infra/*.cpp base/*.cpp ocn/*.cpp timeStepping/*.cpp)
 

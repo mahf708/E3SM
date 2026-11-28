@@ -1187,6 +1187,32 @@ class KPPNonLocalTracerFluxOnCell {
    Array1DI4 MaxLayerCell;
 };
 
+/// Divergence of a nonlocal vertical tracer flux given on layer interfaces
+/// (tracer units * m s-1, positive upward), as supplied by the named hook
+/// omega.vmix.nonlocal_flux (HookNonLocalFlux.h). The flux is zero on the top
+/// and bottom interfaces of the column, so the column sum of the tendency is
+/// zero.
+class HookNonLocalTracerFluxOnCell {
+ public:
+   HookNonLocalTracerFluxOnCell(const HorzMesh *Mesh, const VertCoord *VCoord);
+
+   KOKKOS_FUNCTION void operator()(const TeamMember &Team,
+                                   const Array3DReal &Tend, I4 L, I4 ICell,
+                                   const Array2DReal &Flux) const {
+      const int KMin = MinLayerCell(ICell);
+      const int KMax = MaxLayerCell(ICell);
+
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             Tend(L, ICell, K) += Flux(ICell, K + 1) - Flux(ICell, K);
+          });
+   }
+
+ private:
+   Array1DI4 MinLayerCell;
+   Array1DI4 MaxLayerCell;
+};
+
 // Tracer biharmonic horizontal mixing term
 class TracerHyperDiffOnCell {
  public:

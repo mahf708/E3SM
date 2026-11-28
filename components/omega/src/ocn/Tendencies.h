@@ -39,6 +39,7 @@
 #include "AuxiliaryState.h"
 #include "Config.h"
 #include "Eos.h"
+#include "HookNonLocalFlux.h"
 #include "HorzMesh.h"
 #include "OceanState.h"
 #include "PGrad.h"
@@ -87,6 +88,7 @@ class Tendencies {
    TracerHorzAdvOnCell TracerHorzAdv;
    TracerDiffOnCell TracerDiffusion;
    KPPNonLocalTracerFluxOnCell KPPNonLocalTracerFlux;
+   HookNonLocalTracerFluxOnCell HookNonLocalTracerFlux;
    TracerHyperDiffOnCell TracerHyperDiff;
    SurfaceTracerRestoringOnCell SurfaceTracerRestoring;
    FrazilOnCell FrazilTerm;
@@ -101,6 +103,10 @@ class Tendencies {
    // These are raw contributions added to TracerTend before tracer update.
    Array2DReal KPPNonLocalTracerTempTendDiag;
    Array1DReal KPPNonLocalTracerTempColumnSumDiag;
+
+   /// Named hook omega.vmix.nonlocal_flux: a package may supply a nonlocal
+   /// flux of temperature and salinity (off by default)
+   HookNonLocalFlux HookNonLocal;
 
    // Enable diagnostics that isolate temperature non-local terms.
    bool KPPNonLocalTracerDiagnosticsEnable = true;

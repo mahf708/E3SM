@@ -1,0 +1,45 @@
+# Named-hook contract (RFC 0001) for a nonlocal vertical tracer flux in Omega.
+#
+# The host adds  -d/dz(J)  to the temperature and salinity tendencies, next to
+# its own (implicit) down-gradient vertical mixing:  w'T' = -kappa dT/dz + J_T.
+# Modelled on NORi (Lee et al. 2026, doi:10.1029/2025MS005667), whose neural
+# networks need a vertical stencil around each interface, so the site is a
+# column site: the package receives whole columns.
+site: omega.vmix.nonlocal_flux
+version: 1
+owner: omega-vmix
+doc: Nonlocal (non-down-gradient) vertical fluxes of temperature and salinity on layer interfaces.
+granularity: column
+
+# Layout. Every field below is one flat array of n = ncell * nlevp1 points,
+# column after column: point = icell * nlevp1 + k.  k = 0 is the top interface
+# of the top layer of the mesh and k increases downwards.  z is positive
+# upwards, so d/dz of a field that grows with depth is negative.
+# surface_buoyancy_flux is one value per column, repeated on all nlevp1 points
+# of the column: the contract format (v1) has one batch shape per site.
+batch: [ncell, nlevp1]
+vertical: top_down
+call: {stage: TimeStepper::prepareNextStep, per: time_step}
+
+inputs:
+  dTdz:    {units: degC m-1,     where: interface, doc: Conservative temperature gradient}
+  dSdz:    {units: g kg-1 m-1,   where: interface, doc: Absolute salinity gradient}
+  drhodz:  {units: kg m-4,       where: interface, doc: Potential density gradient -rho0 N2 / g (EOS-consistent)}
+  Ri:      {units: "1",          where: interface, doc: Gradient Richardson number of the host's shear closure}
+  surface_buoyancy_flux: {units: m2 s-3, where: interface, doc: Surface w'b' of the column on every interface; positive is upward (ocean loses buoyancy)}
+  wet:     {units: "1",          where: interface, doc: 1 from the sea surface to the sea floor of the column; else 0}
+params:
+  ncell:   {units: "1", doc: number of columns in the batch}
+  nlevp1:  {units: "1", doc: number of interfaces per column}
+  ri_crit: {units: "1", doc: critical Richardson number of the host's shear closure}
+outputs:
+  J_T: {units: degC m s-1,   where: interface, kind: flux, min: -1.0e-2, max: 1.0e-2, doc: w'T' nonlocal; positive is upward}
+  J_S: {units: g kg-1 m s-1, where: interface, kind: flux, min: -1.0e-2, max: 1.0e-2, doc: w'S' nonlocal; positive is upward}
+masks:
+  active: {doc: 1 on interfaces where the package provides a flux}
+host:
+  commits: "TracerTend(T|S, cell, k) += J(k+1) - J(k), explicit, where J = active * J_x"
+  limiters:
+    - J = 0 on the surface and sea-floor interfaces and where wet = 0 (so the column integral is unchanged)
+  where_mask_false: no nonlocal flux (J = 0)
+  conserves: [column integral of thickness-weighted T, column integral of thickness-weighted S]

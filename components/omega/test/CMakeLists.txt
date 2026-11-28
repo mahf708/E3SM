@@ -672,6 +672,45 @@ add_omega_test(
 )
 
 ##########################
+# Named-hook test (nonlocal tracer flux)
+##########################
+
+# Without OMEGA_ENABLE_HOOKS only the mode-off part runs; its printed hash
+# of the tracer tendencies is the reference a build with hooks must match.
+add_omega_test(
+    HOOK_NONLOCAL_FLUX_TEST
+    testHookNonLocalFlux.exe
+    ocn/HookNonLocalFluxTest.cpp
+    "-n;4"
+)
+
+if(OMEGA_ENABLE_HOOKS AND EMULATOR_ENABLE_PYTHON)
+  # The hook loads a Python package in-process: tell the embedded interpreter
+  # where its standard library and numpy are.
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  execute_process(
+    COMMAND ${Python3_EXECUTABLE} -c "import sys; print(sys.base_prefix)"
+    OUTPUT_VARIABLE OMEGA_HOOKS_PYTHON_HOME OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(
+    COMMAND ${Python3_EXECUTABLE} -c
+      "import site; print(':'.join(site.getsitepackages()))"
+    OUTPUT_VARIABLE OMEGA_HOOKS_SITE_PACKAGES OUTPUT_STRIP_TRAILING_WHITESPACE)
+  set(OMEGA_HOOKS_TEST_PACKAGE "" CACHE PATH
+      "A second package for omega.vmix.nonlocal_flux that HOOK_NONLOCAL_FLUX_TEST also runs")
+
+  target_compile_definitions(
+    testHookNonLocalFlux.exe
+    PRIVATE
+    HOOK_TEST_HAVE_PYTHON
+    HOOK_TEST_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ocn/hooks"
+    HOOK_TEST_SITE_PACKAGES="${OMEGA_HOOKS_SITE_PACKAGES}"
+    HOOK_TEST_EXTRA_PACKAGE="${OMEGA_HOOKS_TEST_PACKAGE}"
+  )
+  set_property(TEST HOOK_NONLOCAL_FLUX_TEST APPEND PROPERTY
+    ENVIRONMENT "PYTHONHOME=${OMEGA_HOOKS_PYTHON_HOME}")
+endif()
+
+##########################
 # KPP tests
 ##########################
 

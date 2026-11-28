@@ -158,6 +158,13 @@ Omega:
   RayleighDamping:
     Enable: false
     DampingCoeff: 1.0e-4
+  # Named hooks (RFC 0001): a user-supplied package may shadow or replace a
+  # piece of physics. Needs a build with OMEGA_ENABLE_HOOKS unless Mode is off.
+  Hooks:
+    NonLocalFlux:          # site omega.vmix.nonlocal_flux@1
+      Mode: 'off'          # 'off', shadow (diagnostic only) or replace
+      Package: ''          # directory holding package.yaml
+      OnError: abort       # abort, or native (no nonlocal flux for that step)
   IOStreams:
     HorzMeshIn:
       UsePointerFile: false

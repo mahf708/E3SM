@@ -514,6 +514,9 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
          this->KPPNonLocalTracerDiagnosticsEnable = true;
       }
    }
+
+   // Named hook for a nonlocal tracer flux (group Hooks:NonLocalFlux)
+   this->HookNonLocal.init(OmegaConfig, Mesh, VCoord);
 }
 
 //------------------------------------------------------------------------------
@@ -640,7 +643,8 @@ Tendencies::Tendencies(const std::string &Name_, ///< [in] Name for tendencies
                        EqState),
       PenetratingShortwave(Mesh, VCoord, Tracers::IndxTemp),
       TracerHorzAdv(Mesh, VCoord, VAdv_), TracerDiffusion(Mesh, VCoord),
-      KPPNonLocalTracerFlux(Mesh, VCoord), TracerHyperDiff(Mesh, VCoord),
+      KPPNonLocalTracerFlux(Mesh, VCoord), HookNonLocalTracerFlux(Mesh, VCoord),
+      TracerHyperDiff(Mesh, VCoord),
       SurfaceTracerRestoring(Mesh), FrazilTerm(Mesh, VCoord),
       CustomThicknessTend(InCustomThicknessTend),
       CustomVelocityTend(InCustomVelocityTend), EqState(EqState), PGrad(PGrad),
@@ -1446,6 +1450,26 @@ void Tendencies::computeTracerTendenciesOnly(
          Pacer::stop("Tend:KPPNonLocalTracerFlux", 2);
       }
    }
+
+   // Add the divergence of the nonlocal flux from the named hook
+   // omega.vmix.nonlocal_flux. In shadow mode the flux is a diagnostic only.
+   if (HookNonLocal.replace()) {
+      Pacer::start("Tend:hookNonLocalTracerFlux", 2);
+      OMEGA_SCOPE(LocHookNonLocalTracerFlux, HookNonLocalTracerFlux);
+      OMEGA_SCOPE(HookFluxTemp, HookNonLocal.FluxTemp);
+      OMEGA_SCOPE(HookFluxSalt, HookNonLocal.FluxSalt);
+      const I4 IndxTemp = Tracers::IndxTemp;
+      const I4 IndxSalt = Tracers::IndxSalt;
+      parallelForOuter(
+          {Mesh->NCellsAll}, KOKKOS_LAMBDA(int ICell, const TeamMember &Team) {
+             LocHookNonLocalTracerFlux(Team, LocTracerTend, IndxTemp, ICell,
+                                       HookFluxTemp);
+             LocHookNonLocalTracerFlux(Team, LocTracerTend, IndxSalt, ICell,
+                                       HookFluxSalt);
+          });
+      Pacer::stop("Tend:hookNonLocalTracerFlux", 2);
+   }
+
    OMEGA_SCOPE(LocPenetratingShortwave, PenetratingShortwave);
    if (LocPenetratingShortwave.Enabled) {
       Pacer::start("Tend:penetratingShortwave", 2);
