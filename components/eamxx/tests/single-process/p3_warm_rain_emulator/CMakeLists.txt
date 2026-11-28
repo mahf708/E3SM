@@ -105,7 +105,9 @@ CompareCases(nowhere_vs_stock nowhere 1 stock 1)
 CreateCase(nan_native replace nan 1.0 1 false native)
 CompareCases(nan_native_vs_stock nan_native 1 stock 1)
 CreateCase(nan_abort replace nan 1.0 1)
-set_tests_properties(${TEST_BASE_NAME}_nan_abort PROPERTIES WILL_FAIL TRUE)
+# (passes only if the run stops for the right reason, not merely if it fails)
+set_tests_properties(${TEST_BASE_NAME}_nan_abort PROPERTIES
+  PASS_REGULAR_EXPRESSION "qc2qr_autoconv_tend is not finite.*on_error=abort")
 
 # What the emulator returns is what P3 uses, and what P3 gives it is its state:
 # - an emulator of zero rates that applies everywhere: no autoconversion, no accretion;

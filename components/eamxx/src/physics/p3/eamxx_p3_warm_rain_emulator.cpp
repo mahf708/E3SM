@@ -75,8 +75,11 @@ void P3Microphysics::init_warm_rain_emulator ()
   const auto& p = m_params.sublist("hooks").sublist("warm_rain");
   e3sm::hooks::HookOptions opts;
   opts.mode     = p.get<std::string>("mode");
-  opts.package  = p.get<std::string>("package", "");
-  opts.on_error = p.get<std::string>("on_error", "abort");
+  auto get = [&](const char* k, const char* dflt) {
+    return p.isParameter(k) ? p.get<std::string>(k) : std::string(dflt);
+  };
+  opts.package  = get("package", "");
+  opts.on_error = get("on_error", "abort");
   EKAT_REQUIRE_MSG (not runtime_options.warm_rain_emulator_replaces_p3 or opts.on_error == "abort",
       "[P3Microphysics] Error! hooks.warm_rain.skip_native needs on_error: abort (there is no native to fall back to).\n");
   // The python is the one EAMxx was configured with. Embedded, it needs to be told
