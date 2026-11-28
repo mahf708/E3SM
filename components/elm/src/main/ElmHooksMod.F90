@@ -40,6 +40,10 @@ module ElmHooksMod
   integer           , public, save :: num_hooks = 0
   character(len=128), save :: sites(max_hooks) = ' '
 
+  ! The sites ELM implements, each with the contract version its code was written for.
+  character(len=160), parameter :: site_keys(1) = [ character(len=160) :: &
+       'elm.photosynthesis.stomatal_conductance@1' ]
+
 contains
 
   !------------------------------------------------------------------------------
@@ -55,7 +59,9 @@ contains
     character(len=*), intent(in) :: NLFilename ! Namelist filename
     !
     ! !LOCAL VARIABLES:
-    integer :: ierr, unitn, i
+    integer :: ierr, unitn, i, k
+    logical :: any_active
+    character(len=160) :: key
     character(len=128) :: hook_sites(max_hooks)
     character(len=16)  :: hook_modes(max_hooks)
     character(len=16)  :: hook_on_error(max_hooks)
@@ -106,9 +112,15 @@ contains
     call shr_mpi_bcast(hook_python_path, mpicom)
     call shr_mpi_bcast(hook_python_home, mpicom)
 
-    ! The embedded interpreter cannot find its standard library from e3sm.exe.
-    if (len_trim(hook_python_home) > 0) then
-       ierr = c_setenv('PYTHONHOME'//c_null_char, trim(hook_python_home)//c_null_char, 1_c_int)
+    ! The embedded interpreter cannot find its standard library from e3sm.exe. Set
+    ! PYTHONHOME only if a hook will be created, and never over a value that is
+    ! already in the environment (overwrite = 0).
+    any_active = .false.
+    do i = 1, max_hooks
+       if (len_trim(hook_sites(i)) > 0 .and. trim(hook_modes(i)) /= 'off') any_active = .true.
+    end do
+    if (any_active .and. len_trim(hook_python_home) > 0) then
+       ierr = c_setenv('PYTHONHOME'//c_null_char, trim(hook_python_home)//c_null_char, 0_c_int)
     end if
 
     ! Every task owns its hooks (and, for python packages, its interpreter).
@@ -124,8 +136,19 @@ contains
           call endrun(msg="ERROR creating hook "//trim(hook_sites(i))//": "// &
                trim(hook_error_message())//errmsg(__FILE__, __LINE__))
        end if
-       if (index(hook_provenance(elm_hooks(num_hooks)), trim(hook_sites(i))//'@') /= 1) then
-          call endrun(msg="ERROR hook_contracts entry is not the contract of "//trim(hook_sites(i))// &
+       ! The code at each site is written against one version of its contract. The
+       ! provenance starts with the contract's key "site@version" and a blank, so a
+       ! contract (and hence a package) at another version is refused.
+       key = ' '
+       do k = 1, size(site_keys)
+          if (index(site_keys(k), trim(hook_sites(i))//'@') == 1) key = site_keys(k)
+       end do
+       if (len_trim(key) == 0) then
+          call endrun(msg="ERROR hook_sites: ELM has no hook site "//trim(hook_sites(i))// &
+               errmsg(__FILE__, __LINE__))
+       end if
+       if (index(hook_provenance(elm_hooks(num_hooks)), trim(key)//' ') /= 1) then
+          call endrun(msg="ERROR hook_contracts entry is not "//trim(key)//", which ELM implements"// &
                errmsg(__FILE__, __LINE__))
        end if
        if (masterproc) write(iulog,*) 'named hook: ', trim(hook_provenance(elm_hooks(num_hooks)))

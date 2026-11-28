@@ -447,6 +447,14 @@ contains
     integer :: p,c,l ! indices
     !-----------------------------------------------------------------------
 
+#ifdef ELM_NAMED_HOOKS
+    ! Hook diagnostics hold this step's value only. Without this, a patch that leaves
+    ! the exposed-vegetation filter keeps its last value: state that is not on the
+    ! restart file (it made ERS fail on GSSUN_HOOK/GSSHA_HOOK).
+    this%gs_hook_sun_patch(bounds%begp:bounds%endp) = spval
+    this%gs_hook_sha_patch(bounds%begp:bounds%endp) = spval
+#endif
+
     do p = bounds%begp, bounds%endp
        l = veg_pp%landunit(p)
        if (.not. lun_pp%lakpoi(l)) then
@@ -506,6 +514,14 @@ contains
     ! !LOCAL VARIABLES:
     integer :: p,c,l ! indices
     !-----------------------------------------------------------------------
+
+#ifdef ELM_NAMED_HOOKS
+    ! Hook diagnostics hold this step's value only. Without this, a patch that leaves
+    ! the exposed-vegetation filter keeps its last value: state that is not on the
+    ! restart file (it made ERS fail on GSSUN_HOOK/GSSHA_HOOK).
+    photosyns_vars%gs_hook_sun_patch(bounds%begp:bounds%endp) = spval
+    photosyns_vars%gs_hook_sha_patch(bounds%begp:bounds%endp) = spval
+#endif
 
     do p = bounds%begp, bounds%endp
        l = veg_pp%landunit(p)
