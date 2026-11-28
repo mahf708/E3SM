@@ -165,6 +165,7 @@ add_subdirectory(common)
 add_subdirectory(interface)
 add_subdirectory(inference)
 add_subdirectory(coupler_api)
+add_subdirectory(hooks)
 
 if(EMULATOR_ENABLE_TESTS)
   add_subdirectory(tests)

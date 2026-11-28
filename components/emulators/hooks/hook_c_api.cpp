@@ -1,0 +1,84 @@
+// C ABI for Fortran hosts (EAM, ELM). Every function returns 0 on success
+// and nonzero on error; the message is in hook_last_error(). No C++
+// exception crosses this boundary.
+#include "named_hook.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+using e3sm::hooks::HookOptions;
+using e3sm::hooks::NamedHook;
+
+namespace {
+thread_local std::string g_err;
+template <class F> int guard(F&& f) {
+  try {
+    f();
+    return 0;
+  } catch (const std::exception& e) {
+    g_err = e.what();
+  } catch (...) {
+    g_err = "unknown error";
+  }
+  return 1;
+}
+NamedHook* H(void* h) { return static_cast<NamedHook*>(h); }
+} // namespace
+
+extern "C" {
+
+int hook_create(const char* contract, const char* mode, const char* package,
+                const char* on_error, const char* python_path, void** handle) {
+  *handle = nullptr;
+  return guard([&] {
+    HookOptions o{mode, package, on_error, python_path};
+    *handle = new NamedHook(contract, o);
+  });
+}
+
+void hook_destroy(void* h) { delete H(h); }
+
+int hook_mode(void* h) { return h ? static_cast<int>(H(h)->mode()) : 0; }
+
+int hook_set_input(void* h, const char* name, const double* x, std::int64_t n) {
+  return guard([&] {
+    auto buf = H(h)->input(name, n);
+    std::copy(x, x + n, buf.begin());
+  });
+}
+
+int hook_set_param(void* h, const char* name, double v) {
+  return guard([&] { H(h)->set_param(name, v); });
+}
+
+// ok = 1 if outputs may be used, 0 if the batch fell back to native.
+int hook_run(void* h, std::int64_t n, int* ok) {
+  *ok = 0;
+  return guard([&] { *ok = H(h)->run(n) ? 1 : 0; });
+}
+
+int hook_get_output(void* h, const char* name, double* y, std::int64_t n) {
+  return guard([&] {
+    auto out = H(h)->output(name);
+    if (static_cast<std::int64_t>(out.size()) != n)
+      throw e3sm::hooks::HookError(std::string(name) + ": size mismatch");
+    std::copy(out.begin(), out.end(), y);
+  });
+}
+
+// Copies the provenance string (truncated) into buf of length len.
+void hook_provenance(void* h, char* buf, int len) {
+  const auto s = H(h)->provenance();
+  const int n = std::min<int>(len - 1, static_cast<int>(s.size()));
+  std::memcpy(buf, s.data(), n);
+  buf[n] = '\0';
+}
+
+void hook_last_error(char* buf, int len) {
+  const int n = std::min<int>(len - 1, static_cast<int>(g_err.size()));
+  std::memcpy(buf, g_err.data(), n);
+  buf[n] = '\0';
+}
+}

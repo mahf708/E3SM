@@ -1,0 +1,6 @@
+implements: test.toy@1
+backend: python
+options: {python_module: toy, scale: "1.0"}
+units: {x: m, w: "1", dt: s, y: m s, z: "1"}
+sha256:
+  toy.py: c427df04f4016ebd4cd4aa592193143c1b67e426db8326ec2ad9b4091d4c3247
