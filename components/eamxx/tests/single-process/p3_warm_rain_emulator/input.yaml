@@ -15,12 +15,13 @@ eamxx:
     do_prescribed_ccn: false
     use_hetfrz_classnuc: false
     extra_p3_diags: true
-    use_warm_rain_emulator: ${USE_EMULATOR}
-    warm_rain_emulator_python_module: ${MODULE}
-    warm_rain_emulator_python_path: ${PYTHON_PATH}
-    warm_rain_emulator_model_path: ${MODEL}
-    warm_rain_emulator_autoconv_fallback_scale: ${FALLBACK_SCALE}
-    warm_rain_emulator_replaces_p3: ${REPLACES_P3}
+    hooks:
+      warm_rain:
+        mode: ${HOOK_MODE}
+        package: ${PACKAGE}
+        on_error: ${ON_ERROR}
+        autoconv_fallback_scale: ${FALLBACK_SCALE}
+        skip_native: ${REPLACES_P3}
 
 grids_manager:
   type: mesh_free

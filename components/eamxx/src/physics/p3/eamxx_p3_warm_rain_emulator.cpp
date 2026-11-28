@@ -4,9 +4,7 @@
 #include "share/physics/physics_saturation_impl.hpp"
 
 #ifdef EAMXX_HAS_INFERENCE
-#include "create_inference_backend.hpp"
-#include "inference_backend.hpp"
-#include "tensor.hpp"
+#include "named_hook.hpp"
 #endif
 
 #include <ekat_assert.hpp>
@@ -16,45 +14,27 @@
 #include <string>
 
 /*
- * Warm-rain emulator of P3: a model that computes the rates of the four
- * warm-rain collision processes (autoconversion, accretion, droplet and rain
- * self-collection) instead of P3, where it says it applies.
+ * Named hook p3.warm_rain (RFC 0001, contract in hooks/warm_rain.yaml): a
+ * package computes the rates of the four warm-rain collision processes
+ * (autoconversion, accretion, droplet and rain self-collection).
  *
- * The model is a python module, run through the python inference backend of
- * components/emulators, before p3_main, on the state P3's own warm-rain rates
- * are computed from: the state at the start of the step, with the adjustments
- * of p3_main_part1 (see run_warm_rain_emulator). Its rates are inputs of
- * p3_main: part2 merges them into P3's (see warm_rain_emulator_merge), and
- * they go through the same conservation checks.
+ * The hook runs before p3_main, outside any kernel, on the state P3's own
+ * warm-rain rates are computed from: the state at the start of the step, with
+ * the adjustments of p3_main_part1 (see run_warm_rain_emulator). Then:
+ *   shadow : its raw rates go to the p3_hook_* history fields only; P3 is
+ *            bit-for-bit P3.
+ *   replace: its rates are inputs of p3_main as well: part2 merges them into
+ *            P3's where its masks say so (warm_rain_emulator_merge), and they
+ *            go through P3's conservation checks.
  *
- * Contract of the model: the module has create_emulator(config), which returns
- * an object with infer(inputs, outputs). Both are dicts of (ncol, nlev) numpy
- * arrays of doubles, by name. They view host memory of P3 (on a GPU, the arrays
- * are copied to the host and back), and the outputs are written in place.
- *   inputs : qc, qr [kg/kg], nc, nr [#/kg] (cell averages, dry), rho [kg/m3]
- *   outputs: qc2qr_autoconv_tend, qc2qr_accret_tend [kg/kg/s], ncautr,
- *            nc2nr_autoconv_tend, nc_accret_tend, nc_selfcollect_tend (<= 0),
- *            nr_selfcollect_tend [#/kg/s], cell averages, with P3's signs;
- *            use_cloud, use_rain: 1 where P3 should use the cloud rates (the
- *            first six) and the rain self-collection, 0 where it should not
- * config is a dict of strings, with model_path, and num_threads: the number of
- * threads the model may use (those of this rank).
- *
- * p3 parameters:
- *   use_warm_rain_emulator                      (false)
- *   warm_rain_emulator_python_module            the module
- *   warm_rain_emulator_python_path              colon-separated directories with the
- *                                               module (the packages of the python EAMxx
- *                                               was configured with are added)
- *   warm_rain_emulator_model_path               given to the module (its model file)
- *   warm_rain_emulator_autoconv_fallback_scale  (1) factor on P3's autoconversion
- *                                               where the emulator does not apply
- *   warm_rain_emulator_cloud_self_collection    (true) use the emulated droplet
- *                                               self-collection (zero in P3)
- *   warm_rain_emulator_replaces_p3              (false) P3 does not compute its own
- *                                               warm-rain rates, and uses the emulator's
- *                                               in every cell, whatever its masks say:
- *                                               for models meant to apply everywhere
+ * p3 parameters, sublist hooks: warm_rain: (RFC 0001 §4.4 keys, then the site's own)
+ *   mode                     off | shadow | replace                 (off)
+ *   package                  directory with package.yaml
+ *   on_error                 abort | native                         (abort)
+ *   autoconv_fallback_scale  factor on P3's autoconversion where use_cloud = 0 (1)
+ *   cloud_self_collection    use the hook's droplet self-collection   (true)
+ *   skip_native              P3 computes no warm-rain rates, and uses the hook's
+ *                            everywhere, whatever its masks say      (false)
  */
 
 namespace scream
@@ -71,73 +51,51 @@ const std::array<const char*, num_outputs> output_names = {
   "nc_selfcollect_tend", "nr_selfcollect_tend", "use_cloud", "use_rain"};
 } // anonymous namespace
 
-// The backend, and the (ncol, nlev) arrays of doubles the model reads and
-// writes: array n of the inputs is in(n,:,:), and likewise for the outputs. (One
-// view each, not a std::array of views: Cuda kernels cannot read those.) The
-// model works on their host mirrors (the same memory, when P3 runs on the host).
+// The hook, and the (ncol, nlev) arrays of doubles it reads and writes: array
+// n of the inputs is in(n,:,:), and likewise for the outputs. (One view each,
+// not a std::array of views: Cuda kernels cannot read those.) The hook copies
+// their host mirrors into its own buffers (v1 of the RFC: host memory).
 struct P3Microphysics::WarmRainEmulator {
   using buffer_t = Kokkos::View<double***, Kokkos::LayoutRight, DefaultDevice>;
 
-  std::shared_ptr<emulator::inference::InferenceBackend> backend;
+  e3sm::hooks::NamedHook hook;
   buffer_t in, out;
   buffer_t::host_mirror_type in_h, out_h;
-  emulator::inference::TensorMap inputs, outputs;
 };
 #endif
 
 // =========================================================================================
 void P3Microphysics::init_warm_rain_emulator ()
 {
-  if (not runtime_options.use_warm_rain_emulator) {
-    EKAT_REQUIRE_MSG (not runtime_options.warm_rain_emulator_replaces_p3,
-        "[P3Microphysics] Error! warm_rain_emulator_replaces_p3 needs use_warm_rain_emulator.\n");
-    return;
-  }
+  if (runtime_options.warm_rain_hook_mode == 0) return; // off: nothing loaded
 
 #ifndef EAMXX_HAS_INFERENCE
-  EKAT_ERROR_MSG ("[P3Microphysics] Error! use_warm_rain_emulator requires EAMXX_ENABLE_INFERENCE=ON.\n");
+  EKAT_ERROR_MSG ("[P3Microphysics] Error! p3 hooks.warm_rain.mode != off requires EAMXX_ENABLE_INFERENCE=ON.\n");
 #else
-  using namespace emulator::inference;
-
-  const std::string prefix = "[P3Microphysics] Error! use_warm_rain_emulator: ";
-  const auto module = m_params.get<std::string>("warm_rain_emulator_python_module", "");
-  EKAT_REQUIRE_MSG (not module.empty(), prefix + "warm_rain_emulator_python_module is not set.\n");
-
-  InferenceConfig config;
-  config.model_path      = m_params.get<std::string>("warm_rain_emulator_model_path", "");
-  config.input_channels  = num_inputs;
-  config.output_channels = num_outputs;
-  config.set("python_module", module);
+  const auto& p = m_params.sublist("hooks").sublist("warm_rain");
+  e3sm::hooks::HookOptions opts;
+  opts.mode     = p.get<std::string>("mode");
+  opts.package  = p.get<std::string>("package", "");
+  opts.on_error = p.get<std::string>("on_error", "abort");
+  EKAT_REQUIRE_MSG (not runtime_options.warm_rain_emulator_replaces_p3 or opts.on_error == "abort",
+      "[P3Microphysics] Error! hooks.warm_rain.skip_native needs on_error: abort (there is no native to fall back to).\n");
   // The python is the one EAMxx was configured with. Embedded, it needs to be told
   // where its standard library is (unless the environment says so already), and
-  // where its packages are (after the directories of the module).
+  // where its packages are.
   setenv("PYTHONHOME", EAMXX_INFERENCE_PYTHON_HOME, 0);
-  config.set("python_path", m_params.get<std::string>("warm_rain_emulator_python_path", "") +
-                            ":" EAMXX_INFERENCE_PYTHON_PACKAGES);
-  // Each rank must only use its own threads, not all the cores of the node
-  config.set("num_threads", std::to_string(Kokkos::DefaultHostExecutionSpace().concurrency()));
+  opts.python_path = EAMXX_INFERENCE_PYTHON_PACKAGES;
 
   auto emu = std::make_shared<WarmRainEmulator>();
   try {
-    emu->backend = create_backend(BackendType::PYTHON, config);
+    emu->hook = e3sm::hooks::NamedHook(std::string(P3_HOOKS_DIR) + "/warm_rain.yaml", opts);
   } catch (const std::exception& e) {
-    EKAT_ERROR_MSG (prefix + "could not load the python module '" + module + "':\n" + e.what() + "\n");
+    EKAT_ERROR_MSG ("[P3Microphysics] Error! p3.warm_rain hook: " + std::string(e.what()) + "\n");
   }
 
-  // The arrays the model reads and writes
-  const std::vector<std::int64_t> dims = {m_num_cols, m_num_levs};
-  const size_t array_size = static_cast<size_t>(m_num_cols) * m_num_levs;
-  emu->in    = WarmRainEmulator::buffer_t("p3_warm_rain_emulator_in",  num_inputs,  m_num_cols, m_num_levs);
-  emu->out   = WarmRainEmulator::buffer_t("p3_warm_rain_emulator_out", num_outputs, m_num_cols, m_num_levs);
+  emu->in    = WarmRainEmulator::buffer_t("p3_warm_rain_hook_in",  num_inputs,  m_num_cols, m_num_levs);
+  emu->out   = WarmRainEmulator::buffer_t("p3_warm_rain_hook_out", num_outputs, m_num_cols, m_num_levs);
   emu->in_h  = Kokkos::create_mirror_view(emu->in);
   emu->out_h = Kokkos::create_mirror_view(emu->out);
-  for (int n=0; n<num_inputs; ++n) {
-    const double* data = emu->in_h.data() + n*array_size;
-    emu->inputs.wrap(input_names[n], data, dims);
-  }
-  for (int n=0; n<num_outputs; ++n) {
-    emu->outputs.wrap(output_names[n], emu->out_h.data() + n*array_size, dims);
-  }
   m_warm_rain_emulator = emu;
 
   // What part2 reads (padding stays zero, and is not used)
@@ -153,14 +111,12 @@ void P3Microphysics::init_warm_rain_emulator ()
   rates.use_cloud           = view_2d("p3_emu_use_cloud",           m_num_cols, nk_pack);
   rates.use_rain            = view_2d("p3_emu_use_rain",            m_num_cols, nk_pack);
 
-  m_atm_logger->info("[P3Microphysics] Warm-rain emulator: python module " + module +
-                     (config.model_path.empty() ? "" : ", model " + config.model_path));
+  m_atm_logger->info("[P3Microphysics] Named hook: " + emu->hook.provenance());
   m_atm_logger->info("[P3Microphysics]   autoconversion fallback scale: " +
                      std::to_string(runtime_options.warm_rain_emulator_autoconv_fallback_scale) +
-                     ", emulated droplet self-collection: " +
+                     ", hook droplet self-collection: " +
                      (runtime_options.warm_rain_emulator_cloud_self_collection ? "on" : "off") +
-                     (runtime_options.warm_rain_emulator_replaces_p3 ?
-                      ", replaces P3's warm-rain rates everywhere (masks and fallback are not used)" : ""));
+                     (runtime_options.warm_rain_emulator_replaces_p3 ? ", skip_native" : ""));
 #endif
 }
 
@@ -261,55 +217,56 @@ void P3Microphysics::run_warm_rain_emulator ()
     Kokkos::fence();
   }
 
-  // 2. The model, on the host
+  // 2. The hook, on the host (flattened (ncol, nlev), level fastest)
   Kokkos::deep_copy(emu.in_h, emu.in);
+  const std::int64_t npts = static_cast<std::int64_t>(ncol) * nlev;
+  bool usable = true;
   try {
-    emu.backend->infer(emu.inputs, emu.outputs);
+    for (int n=0; n<num_inputs; ++n) {
+      auto buf = emu.hook.input(input_names[n], npts);
+      std::copy(emu.in_h.data() + n*npts, emu.in_h.data() + (n+1)*npts, buf.begin());
+    }
+    emu.hook.set_param("dt", infrastructure.dt);
+    usable = emu.hook.run(npts);   // outputs checked: finite, masks 0/1
+    for (int n=0; n<num_outputs; ++n) {
+      const auto out = emu.hook.output(output_names[n]);
+      std::copy(out.begin(), out.end(), emu.out_h.data() + n*npts);
+    }
   } catch (const std::exception& e) {
-    EKAT_ERROR_MSG ("[P3Microphysics] Error! The warm-rain emulator failed:\n" + std::string(e.what()) + "\n");
+    EKAT_ERROR_MSG ("[P3Microphysics] Error! p3.warm_rain hook (rank " + std::to_string(get_comm().rank()) +
+                    "): " + std::string(e.what()) + "\n");
+  }
+  if (not usable) {
+    // on_error: native. The masks are 0, so P3 commits its own rates; never silent.
+    m_atm_logger->warn("[P3Microphysics] p3.warm_rain hook output rejected; P3's rates used this step (fallbacks so far: " +
+                       std::to_string(emu.hook.stats().fallbacks) + ")");
   }
   Kokkos::deep_copy(emu.out, emu.out_h);
 
-  // 3. Its rates, as packs for part2. A rate that is not finite must not get into P3.
+  // 3. Its rates, as packs: for part2 (replace), and raw on history (p3_hook_*)
   {
     const auto out   = emu.out;
     const auto rates = m_emulated_warm_rain;
-    int num_bad = 0;
-    Kokkos::parallel_reduce("p3_warm_rain_emulator_outputs", policy_t({0, 0}, {ncol, nlev}),
-                            KOKKOS_LAMBDA (const int i, const int k, int& bad) {
+    using view_t = decltype(rates.use_cloud);
+    std::array<view_t, num_outputs> diag;
+    for (int n=0; n<num_outputs; ++n)
+      diag[n] = get_field_out(std::string("p3_hook_") + output_names[n]).get_view<Pack**>();
+    const auto d0 = diag[0], d1 = diag[1], d2 = diag[2], d3 = diag[3], d4 = diag[4],
+               d5 = diag[5], d6 = diag[6], d7 = diag[7], d8 = diag[8];
+    Kokkos::parallel_for("p3_warm_rain_hook_outputs", policy_t({0, 0}, {ncol, nlev}),
+                         KOKKOS_LAMBDA (const int i, const int k) {
       const int p = k / N, s = k % N;
-      for (int n=0; n<num_outputs; ++n) {
-        if (!Kokkos::isfinite(out(n,i,k))) ++bad;
-      }
-      rates.qc2qr_autoconv_tend(i,p)[s] = out(0,i,k);
-      rates.qc2qr_accret_tend(i,p)[s]   = out(1,i,k);
-      rates.ncautr(i,p)[s]              = out(2,i,k);
-      rates.nc2nr_autoconv_tend(i,p)[s] = out(3,i,k);
-      rates.nc_accret_tend(i,p)[s]      = out(4,i,k);
-      rates.nc_selfcollect_tend(i,p)[s] = out(5,i,k);
-      rates.nr_selfcollect_tend(i,p)[s] = out(6,i,k);
-      rates.use_cloud(i,p)[s]           = out(7,i,k);
-      rates.use_rain(i,p)[s]            = out(8,i,k);
-    }, num_bad);
+      rates.qc2qr_autoconv_tend(i,p)[s] = d0(i,p)[s] = out(0,i,k);
+      rates.qc2qr_accret_tend(i,p)[s]   = d1(i,p)[s] = out(1,i,k);
+      rates.ncautr(i,p)[s]              = d2(i,p)[s] = out(2,i,k);
+      rates.nc2nr_autoconv_tend(i,p)[s] = d3(i,p)[s] = out(3,i,k);
+      rates.nc_accret_tend(i,p)[s]      = d4(i,p)[s] = out(4,i,k);
+      rates.nc_selfcollect_tend(i,p)[s] = d5(i,p)[s] = out(5,i,k);
+      rates.nr_selfcollect_tend(i,p)[s] = d6(i,p)[s] = out(6,i,k);
+      rates.use_cloud(i,p)[s]           = d7(i,p)[s] = out(7,i,k);
+      rates.use_rain(i,p)[s]            = d8(i,p)[s] = out(8,i,k);
+    });
     Kokkos::fence();
-    if (num_bad>0) {
-      // Say where the first one is, and what the model was given there
-      int first = ncol*nlev;
-      Kokkos::parallel_reduce("p3_warm_rain_emulator_first_bad", policy_t({0, 0}, {ncol, nlev}),
-                              KOKKOS_LAMBDA (const int i, const int k, int& f) {
-        for (int n=0; n<num_outputs; ++n) {
-          if (!Kokkos::isfinite(out(n,i,k))) f = Kokkos::min(f, i*nlev + k);
-        }
-      }, Kokkos::Min<int>(first));
-      const int ic = first / nlev, kc = first % nlev;
-      std::string where = "column " + std::to_string(ic) + ", level " + std::to_string(kc) + ", with inputs";
-      for (int n=0; n<num_inputs; ++n) {
-        where += std::string(" ") + input_names[n] + "=" + std::to_string(emu.in_h(n,ic,kc));
-      }
-      EKAT_ERROR_MSG ("[P3Microphysics] Error! The warm-rain emulator returned " + std::to_string(num_bad) +
-                      " values that are not finite (on rank " + std::to_string(get_comm().rank()) + ").\n"
-                      "  The first is at local " + where + ".\n");
-    }
   }
 
   stop_timer("EAMxx::P3::warm_rain_emulator");
@@ -318,7 +275,7 @@ void P3Microphysics::run_warm_rain_emulator ()
 // =========================================================================================
 void P3Microphysics::run_warm_rain_emulator ()
 {
-  EKAT_ERROR_MSG ("[P3Microphysics] Error! use_warm_rain_emulator requires EAMXX_ENABLE_INFERENCE=ON.\n");
+  EKAT_ERROR_MSG ("[P3Microphysics] Error! p3 hooks.warm_rain requires EAMXX_ENABLE_INFERENCE=ON.\n");
 }
 #endif
 

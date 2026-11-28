@@ -133,14 +133,20 @@ template <typename ScalarT, typename DeviceT> struct Functions {
     bool use_hetfrz_classnuc                    = false;
     bool use_separate_ice_liq_frac              = false;
     bool extra_p3_diags                         = false;
-    // Warm-rain emulator (see P3WarmRainRates). Where the emulator does not
-    // apply, P3's autoconversion is multiplied by this factor
+    // Named hook p3.warm_rain (RFC 0001; see hooks/warm_rain.yaml and
+    // eamxx_p3_warm_rain_emulator.cpp). Parameters live in the p3 sublist
+    // hooks: warm_rain: {mode, package, on_error, ...}. mode: 0 off, 1 shadow
+    // (hook runs, its rates go to history only), 2 replace (part2 merges them).
+    int warm_rain_hook_mode                     = 0;
+    // True in replace mode: part2 merges the hook's rates (see P3WarmRainRates)
     bool use_warm_rain_emulator                 = false;
+    // Site-specific merge rules (host side, documented in the contract):
+    // where the hook's mask is 0, P3's autoconversion is multiplied by this
     Scalar warm_rain_emulator_autoconv_fallback_scale = 1.0;
-    // Whether to use the emulated droplet self-collection (it is zero in P3)
+    // Whether to use the hook's droplet self-collection (it is zero in P3)
     bool warm_rain_emulator_cloud_self_collection = true;
-    // Whether the emulator replaces P3's warm-rain rates: P3 does not compute
-    // them, and uses the emulated ones in every cell, whatever the masks say
+    // skip_native: P3 does not compute its warm-rain rates and uses the
+    // hook's in every cell, whatever the masks say (requires on_error: abort)
     bool warm_rain_emulator_replaces_p3         = false;
 
     void
@@ -184,16 +190,20 @@ template <typename ScalarT, typename DeviceT> struct Functions {
       use_separate_ice_liq_frac =
           params.get<bool>("use_separate_ice_liq_frac", use_separate_ice_liq_frac);
       extra_p3_diags = params.get<bool>("extra_p3_diags", extra_p3_diags);
-      use_warm_rain_emulator =
-          params.get<bool>("use_warm_rain_emulator", use_warm_rain_emulator);
-      warm_rain_emulator_autoconv_fallback_scale =
-          params.get<double>("warm_rain_emulator_autoconv_fallback_scale",
-                             warm_rain_emulator_autoconv_fallback_scale);
-      warm_rain_emulator_cloud_self_collection =
-          params.get<bool>("warm_rain_emulator_cloud_self_collection",
-                           warm_rain_emulator_cloud_self_collection);
-      warm_rain_emulator_replaces_p3 =
-          params.get<bool>("warm_rain_emulator_replaces_p3", warm_rain_emulator_replaces_p3);
+      if (params.isSublist("hooks") && params.sublist("hooks").isSublist("warm_rain")) {
+        auto &h = params.sublist("hooks").sublist("warm_rain");
+        const auto mode = h.get<std::string>("mode", "off");
+        EKAT_REQUIRE_MSG(mode == "off" || mode == "shadow" || mode == "replace",
+                         "p3 hooks.warm_rain.mode must be off, shadow or replace, not " + mode);
+        warm_rain_hook_mode = mode == "off" ? 0 : mode == "shadow" ? 1 : 2;
+        use_warm_rain_emulator = warm_rain_hook_mode == 2;
+        warm_rain_emulator_autoconv_fallback_scale =
+            h.get<double>("autoconv_fallback_scale", warm_rain_emulator_autoconv_fallback_scale);
+        warm_rain_emulator_cloud_self_collection =
+            h.get<bool>("cloud_self_collection", warm_rain_emulator_cloud_self_collection);
+        warm_rain_emulator_replaces_p3 =
+            use_warm_rain_emulator && h.get<bool>("skip_native", false);
+      }
     }
   };
 

@@ -22,6 +22,7 @@ field_names:
   - micro_vap_liq_exchange
   - qc2qr_autoconv
   - qc2qr_accret
+${HOOK_FIELDS}
 output_control:
   frequency: 1
   frequency_units: nsteps

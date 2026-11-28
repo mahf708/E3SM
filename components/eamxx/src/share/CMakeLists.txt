@@ -28,12 +28,17 @@ add_subdirectory(remap)
 # Data managers structures
 add_subdirectory(data_managers)
 
-# The python inference backend of components/emulators, for processes that run ML
-# models. It embeds the python of Python3_EXECUTABLE (or Python3_ROOT_DIR).
-if (EAMXX_ENABLE_INFERENCE AND NOT TARGET emulator_inference)
+# Named hooks (RFC 0001) and the python inference backend of components/emulators,
+# for processes with hook sites. It embeds the python of Python3_EXECUTABLE.
+if (EAMXX_ENABLE_INFERENCE AND NOT TARGET emulator_hooks)
   set (EMULATOR_ENABLE_PYTHON ON CACHE BOOL "Build the Python inference backend" FORCE)
-  add_subdirectory(${SCREAM_BASE_DIR}/../emulators/common/src/inference
-                   ${CMAKE_BINARY_DIR}/emulator_inference)
+  set (EMULATORS_DIR ${SCREAM_BASE_DIR}/../emulators)
+  if (NOT TARGET emulator_field_types)
+    add_library(emulator_field_types INTERFACE)
+    target_include_directories(emulator_field_types INTERFACE ${EMULATORS_DIR}/include)
+  endif()
+  add_subdirectory(${EMULATORS_DIR}/inference ${CMAKE_BINARY_DIR}/emulator_inference)
+  add_subdirectory(${EMULATORS_DIR}/hooks ${CMAKE_BINARY_DIR}/emulator_hooks)
   # Where that python has its standard library and its packages: when embedded, a
   # relocatable python does not see the former by itself, nor a virtual environment
   # the latter. Processes give them to the backend.

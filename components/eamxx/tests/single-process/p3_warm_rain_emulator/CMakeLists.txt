@@ -25,22 +25,39 @@ CreateADUnitTestExec(${TEST_BASE_NAME}
 
 GetInputFile(scream/init/${EAMxx_tests_IC_FILE_72lev})
 
-# The models: synthetic ones (synthetic_emulators.py), and the SDM-trained emulator
-set (EMULATOR_DIR ${SCREAM_SRC_DIR}/physics/p3/warm_rain_emulator)
-set (PYTHON_PATH "${CMAKE_CURRENT_SOURCE_DIR}:${EMULATOR_DIR}")
+# The packages: synthetic ones (synthetic_emulators.py), and the SDM-trained one
+set (SDM_PACKAGE ${SCREAM_SRC_DIR}/physics/p3/warm_rain_emulator)
+foreach (KIND nowhere no_rain drain nan)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/package.yaml.in
+                 ${CMAKE_CURRENT_BINARY_DIR}/packages/${KIND}/package.yaml)
+endforeach()
 
-# Creates test p3_warm_rain_emulator_${CASE}, on RANKS MPI ranks
-macro (CreateCase CASE USE_EMULATOR MODULE MODEL FALLBACK_SCALE RANKS)
-  # Macro arguments are not variables: make them visible to configure_file
+# Creates test p3_warm_rain_emulator_${CASE}, on RANKS MPI ranks, with the named
+# hook p3.warm_rain in MODE (off, shadow, replace) and PACKAGE (a synthetic kind,
+# sdm, or none). Optional: SKIP_NATIVE (false), ON_ERROR (abort).
+macro (CreateCase CASE MODE PACKAGE FALLBACK_SCALE RANKS)
   set (CASE ${CASE})
-  set (USE_EMULATOR ${USE_EMULATOR})
-  set (MODULE ${MODULE})
-  set (MODEL ${MODEL})
+  set (HOOK_MODE ${MODE})
+  # raw hook outputs on history, when the hook runs
+  set (HOOK_FIELDS "")
+  if (NOT "${MODE}" STREQUAL "off")
+    set (HOOK_FIELDS "  - p3_hook_qc2qr_autoconv_tend\n  - p3_hook_use_cloud")
+  endif()
+  if ("${PACKAGE}" STREQUAL "sdm")
+    set (PACKAGE ${SDM_PACKAGE})
+  elseif ("${PACKAGE}" STREQUAL "none")
+    set (PACKAGE "")
+  else ()
+    set (PACKAGE ${CMAKE_CURRENT_BINARY_DIR}/packages/${PACKAGE})
+  endif()
   set (FALLBACK_SCALE ${FALLBACK_SCALE})
-  # An optional last argument: whether the emulator replaces P3's rates
   set (REPLACES_P3 false)
+  set (ON_ERROR abort)
+  if (${ARGC} GREATER 5)
+    set (REPLACES_P3 ${ARGV5})
+  endif()
   if (${ARGC} GREATER 6)
-    set (REPLACES_P3 ${ARGV6})
+    set (ON_ERROR ${ARGV6})
   endif()
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/input.yaml ${CMAKE_CURRENT_BINARY_DIR}/input_${CASE}.yaml)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/output.yaml ${CMAKE_CURRENT_BINARY_DIR}/output_${CASE}.yaml)
@@ -70,19 +87,31 @@ macro (CompareCases NAME CASE1 RANKS1 CASE2 RANKS2)
     FIXTURES_REQUIRED "${TEST_BASE_NAME}_${CASE1}_np${RANKS1}_omp1;${TEST_BASE_NAME}_${CASE2}_np${RANKS2}_omp1")
 endmacro()
 
-# P3 without the emulator
-CreateCase(stock false none none 1.0 1)
+# P3 with the hook off
+CreateCase(stock off none 1.0 1)
 
-# An emulator that never applies: the whole path runs (inputs, model, merge),
-# and P3 must be BFB with P3 without it
-CreateCase(nowhere true synthetic_emulators nowhere 1.0 1)
+# RFC 0001 §5: shadow never touches prognostics. A package that would drain all
+# cloud water, in shadow mode, must leave P3 bit-for-bit P3.
+CreateCase(shadow_drain shadow drain 1.0 1)
+CompareCases(shadow_drain_vs_stock shadow_drain 1 stock 1)
+
+# A package that never applies, in replace mode: the whole path runs (inputs,
+# model, merge), and P3 must be BFB with P3 without it
+CreateCase(nowhere replace nowhere 1.0 1)
 CompareCases(nowhere_vs_stock nowhere 1 stock 1)
+
+# on_error: a NaN in one cell. With native, the step falls back to P3 (masks 0),
+# so the run is BFB with stock; with abort, the run must stop.
+CreateCase(nan_native replace nan 1.0 1 false native)
+CompareCases(nan_native_vs_stock nan_native 1 stock 1)
+CreateCase(nan_abort replace nan 1.0 1)
+set_tests_properties(${TEST_BASE_NAME}_nan_abort PROPERTIES WILL_FAIL TRUE)
 
 # What the emulator returns is what P3 uses, and what P3 gives it is its state:
 # - an emulator of zero rates that applies everywhere: no autoconversion, no accretion;
 # - an emulator that converts all the cloud water it is given to rain: no cloud water left.
 macro (CreateCheckedCase CASE MODEL CHECK)
-  CreateCase(${CASE} true synthetic_emulators ${MODEL} 1.0 1 ${ARGN})
+  CreateCase(${CASE} replace ${MODEL} 1.0 1 ${ARGN})
   add_test (NAME ${TEST_BASE_NAME}_${CASE}_check
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_synthetic.py ${CHECK}
             ${TEST_BASE_NAME}_${CASE}.INSTANT.nsteps_x1.np1.${RUN_T0}.nc
@@ -107,7 +136,10 @@ set (RANKS 1)
 if (TEST_RANK_END GREATER 1)
   list (APPEND RANKS ${TEST_RANK_END})
 endif()
-CreateCase(sdm true sdm_warm_rain ${EMULATOR_DIR}/sdm_warm_rain.pt 0.36 "${RANKS}")
+CreateCase(sdm replace sdm 0.36 "${RANKS}")
+# and in shadow mode: BFB with stock, with the SDM rates on history
+CreateCase(sdm_shadow shadow sdm 1.0 1)
+CompareCases(sdm_shadow_vs_stock sdm_shadow 1 stock 1)
 if (TEST_RANK_END GREATER 1)
   CompareCases(sdm_np1_vs_np${TEST_RANK_END} sdm 1 sdm ${TEST_RANK_END} 1e-4)
 endif()

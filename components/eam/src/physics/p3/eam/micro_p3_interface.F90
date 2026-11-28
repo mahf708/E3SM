@@ -148,6 +148,14 @@ module micro_p3_interface
    logical            :: micro_tend_output       = .false.   ! Default microphysics tendencies to output file
    logical            :: do_prescribed_CCN       = .false.   ! Use prescribed CCN
 
+   ! Named hook p3.warm_rain (RFC 0001 §4.4 keys; the same contract as EAMxx)
+   character(len=16)  :: hook_p3_warm_rain_mode     = 'off'    ! off | shadow | replace
+   character(len=256) :: hook_p3_warm_rain_package  = ' '      ! package directory
+   character(len=16)  :: hook_p3_warm_rain_on_error = 'abort'  ! abort | native
+   character(len=256) :: hook_p3_warm_rain_contract = ' '      ! eamxx/src/physics/p3/hooks/warm_rain.yaml
+   character(len=256) :: hook_python_path           = ' '      ! site-packages of the embedded python
+   real(rtype)        :: hook_p3_warm_rain_autoconv_fallback_scale = 1._rtype
+
    contains
 !===============================================================================
 subroutine micro_p3_readnl(nlfile)
@@ -166,7 +174,9 @@ subroutine micro_p3_readnl(nlfile)
        micro_p3_tableversion, micro_p3_lookup_dir, micro_aerosolactivation, micro_subgrid_cloud, &
        micro_tend_output, p3_autocon_coeff, p3_qc_autocon_expon, p3_nc_autocon_expon, p3_accret_coeff, &
        p3_qc_accret_expon, p3_wbf_coeff, p3_max_mean_rain_size, p3_embryonic_rain_size, &
-       do_prescribed_CCN, do_Cooper_inP3, p3_mincdnc, micro_nccons
+       do_prescribed_CCN, do_Cooper_inP3, p3_mincdnc, micro_nccons, &
+       hook_p3_warm_rain_mode, hook_p3_warm_rain_package, hook_p3_warm_rain_on_error, &
+       hook_p3_warm_rain_contract, hook_python_path, hook_p3_warm_rain_autoconv_fallback_scale
 
   !-----------------------------------------------------------------------------
 
@@ -222,6 +232,12 @@ subroutine micro_p3_readnl(nlfile)
   call mpibcast(do_prescribed_CCN,       1,                          mpilog,  0, mpicom)
   call mpibcast(do_Cooper_inP3,          1,                          mpilog,  0, mpicom)
   call mpibcast(micro_nccons,            1,                          mpir8,   0, mpicom)
+  call mpibcast(hook_p3_warm_rain_mode,     len(hook_p3_warm_rain_mode),     mpichar, 0, mpicom)
+  call mpibcast(hook_p3_warm_rain_package,  len(hook_p3_warm_rain_package),  mpichar, 0, mpicom)
+  call mpibcast(hook_p3_warm_rain_on_error, len(hook_p3_warm_rain_on_error), mpichar, 0, mpicom)
+  call mpibcast(hook_p3_warm_rain_contract, len(hook_p3_warm_rain_contract), mpichar, 0, mpicom)
+  call mpibcast(hook_python_path,           len(hook_python_path),           mpichar, 0, mpicom)
+  call mpibcast(hook_p3_warm_rain_autoconv_fallback_scale, 1,                mpir8,   0, mpicom)
 
 #endif
 
@@ -432,7 +448,7 @@ end subroutine micro_p3_readnl
   !================================================================================================
 
   subroutine micro_p3_init(pbuf2d)
-    use micro_p3,       only: p3_init
+    use micro_p3,       only: p3_init, p3_warm_rain_hook_init, warm_rain_hook_mode
     use cam_history,    only: addfld, add_default, horiz_only 
     use micro_p3_utils, only: micro_p3_utils_init
 
@@ -487,6 +503,17 @@ end subroutine micro_p3_readnl
     endif 
 
     call p3_init(micro_p3_lookup_dir,micro_p3_tableversion)
+
+    ! Named hook p3.warm_rain (off unless the namelist says otherwise)
+    call p3_warm_rain_hook_init(hook_p3_warm_rain_contract, hook_p3_warm_rain_mode, &
+         hook_p3_warm_rain_package, hook_p3_warm_rain_on_error, hook_python_path, &
+         hook_p3_warm_rain_autoconv_fallback_scale, .true.)
+    if (warm_rain_hook_mode /= 0) then
+       ! raw hook outputs, before P3's limiters (RFC 0001 §4.4 'output')
+       call addfld('P3HOOK_qc2qr_autoconv', (/ 'lev' /), 'A', 'kg/kg/s', 'p3.warm_rain hook: autoconversion (raw)')
+       call addfld('P3HOOK_qc2qr_accret',   (/ 'lev' /), 'A', 'kg/kg/s', 'p3.warm_rain hook: accretion (raw)')
+       call addfld('P3HOOK_use_cloud',      (/ 'lev' /), 'A', '1',       'p3.warm_rain hook: cloud mask')
+    end if
 
     ! Initialize physics buffer grid fields for accumulating precip and
     ! condensation
@@ -964,7 +991,7 @@ end subroutine micro_p3_readnl
     use time_manager,   only: get_nstep
     use cam_history,    only: outfld
     use time_manager,   only: get_nstep
-    use micro_p3,       only: p3_main
+    use micro_p3,       only: p3_main, warm_rain_hook_mode, warm_rain_hook_out
     use micro_p3_utils, only: avg_diameter, &
                               rho_h2o, &
                               rho_h2os, &
@@ -976,6 +1003,7 @@ end subroutine micro_p3_readnl
     type(physics_state),         intent(in)    :: state
     type(physics_ptend),         intent(out)   :: ptend
     real(rtype),                 intent(in)    :: dtime
+    real(rtype) :: hook_tmp(pcols,pver)   ! p3.warm_rain hook outputs for history
     type(physics_buffer_desc),   pointer       :: pbuf(:)
     logical :: lq(pcnst)   !list of what constituents to update
 
@@ -1434,6 +1462,16 @@ end subroutine micro_p3_readnl
     qv_prev(:ncol,:pver) = qv(:ncol,:pver)
 
     call t_stopf('micro_p3_tend_loop')
+
+    if (warm_rain_hook_mode /= 0) then
+       hook_tmp = 0._rtype
+       hook_tmp(its:ite,kts:kte) = warm_rain_hook_out(:,:,1)
+       call outfld('P3HOOK_qc2qr_autoconv', hook_tmp, pcols, state%lchnk)
+       hook_tmp(its:ite,kts:kte) = warm_rain_hook_out(:,:,2)
+       call outfld('P3HOOK_qc2qr_accret',   hook_tmp, pcols, state%lchnk)
+       hook_tmp(its:ite,kts:kte) = warm_rain_hook_out(:,:,8)
+       call outfld('P3HOOK_use_cloud',      hook_tmp, pcols, state%lchnk)
+    end if
     call t_startf('micro_p3_tend_finish')
    ! Following MG interface as a template:
 

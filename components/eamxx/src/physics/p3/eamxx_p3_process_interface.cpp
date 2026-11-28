@@ -125,6 +125,17 @@ void P3Microphysics::create_requests()
   add_field<Computed>("precip_total_tend",       scalar3d_layout_mid, kg/(kg*s), grid_name, ps);
   add_field<Computed>("nevapr",                  scalar3d_layout_mid, kg/(kg*s), grid_name, ps);
   add_field<Computed>("diag_equiv_reflectivity", scalar3d_layout_mid, none,      grid_name, ps);
+  // Raw outputs of the named hook p3.warm_rain (shadow and replace), before limiters
+  if (runtime_options.warm_rain_hook_mode != 0) {
+    const auto nondim = ekat::units::Units::nondimensional();
+    for (const auto* n : {"qc2qr_autoconv_tend", "qc2qr_accret_tend"})
+      add_field<Computed>(std::string("p3_hook_") + n, scalar3d_layout_mid, kg/kg/s, grid_name, ps);
+    for (const auto* n : {"ncautr", "nc2nr_autoconv_tend", "nc_accret_tend", "nc_selfcollect_tend",
+                          "nr_selfcollect_tend"})
+      add_field<Computed>(std::string("p3_hook_") + n, scalar3d_layout_mid, 1/kg/s, grid_name, ps);
+    for (const auto* n : {"use_cloud", "use_rain"})
+      add_field<Computed>(std::string("p3_hook_") + n, scalar3d_layout_mid, nondim, grid_name, ps);
+  }
   if (runtime_options.extra_p3_diags) {
     add_field<Computed>("qr2qv_evap",          scalar3d_layout_mid, kg/kg/s,  grid_name, ps);
     add_field<Computed>("qi2qv_sublim",        scalar3d_layout_mid, kg/kg/s,  grid_name, ps);

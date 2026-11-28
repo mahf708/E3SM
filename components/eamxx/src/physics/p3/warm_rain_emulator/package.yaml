@@ -1,0 +1,15 @@
+# Package for the named hook p3.warm_rain@1 (RFC 0001).
+# SDM-trained warm-rain emulator (ERF super-droplet LES of shallow cumulus).
+# Kept in-tree for the tests; production packages live in inputdata.
+implements: p3.warm_rain@1
+backend: python
+model: sdm_warm_rain.pt
+options: {python_module: sdm_warm_rain}
+trained_dt: 100 s       # rates are 100-s means; authors suggest autoconv_fallback_scale 0.36
+units: {qc: kg kg-1, nc: kg-1, qr: kg kg-1, nr: kg-1, rho: kg m-3, dt: s,
+        qc2qr_autoconv_tend: kg kg-1 s-1, qc2qr_accret_tend: kg kg-1 s-1,
+        ncautr: kg-1 s-1, nc2nr_autoconv_tend: kg-1 s-1, nc_accret_tend: kg-1 s-1,
+        nc_selfcollect_tend: kg-1 s-1, nr_selfcollect_tend: kg-1 s-1}
+sha256:
+  sdm_warm_rain.py: d2e87b7ad81253592bf4dd5141f8cefafbd6e84517355b2809460846d79cf69e
+  sdm_warm_rain.pt: 6b51afd51448fba77bec5ac88a646f329872c0a6206aeca7db6c3251f58370de

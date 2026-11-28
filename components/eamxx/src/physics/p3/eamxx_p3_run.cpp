@@ -58,8 +58,8 @@ void P3Microphysics::run_impl (const double dt)
     get_field_out("qi_sed").deep_copy(0.0);
   }
 
-  // With a warm-rain emulator, its rates are inputs of p3_main
-  if (runtime_options.use_warm_rain_emulator) {
+  // Named hook p3.warm_rain (shadow or replace): its rates are inputs of p3_main
+  if (runtime_options.warm_rain_hook_mode != 0) {
     run_warm_rain_emulator();
   }
 

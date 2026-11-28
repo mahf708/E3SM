@@ -253,7 +253,9 @@ bool NamedHook::run(std::int64_t n) {
   if (on_error_ == OnError::Abort)
     throw HookError(contract_.site + ": " + why + " [on_error=abort]");
   ++stats_.fallbacks;
-  for (const auto& m : contract_.masks) std::fill(out_[m].begin(), out_[m].end(), 0.0);
+  // Zero every output (not only the masks), so that no NaN reaches host
+  // arithmetic, even masked arithmetic under FPE traps.
+  for (auto& [name, v] : out_) std::fill(v.begin(), v.end(), 0.0);
   return false;
 }
 

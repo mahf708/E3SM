@@ -105,7 +105,7 @@ public:
   /// Runs the backend on n points and checks outputs (finite, in range,
   /// masks 0/1).  Returns true if outputs may be used.  On a failed check:
   /// on_error=abort throws HookError; on_error=native returns false, zeroes
-  /// the masks and counts a fallback (the host then commits native).
+  /// all outputs (masks included) and counts a fallback (the host then commits native).
   bool run(std::int64_t n);
 
 private:

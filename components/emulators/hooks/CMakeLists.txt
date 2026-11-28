@@ -8,7 +8,12 @@ target_include_directories(emulator_hooks PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_CURRENT_BINARY_DIR}/modules)
 set_target_properties(emulator_hooks PROPERTIES
   Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
-target_link_libraries(emulator_hooks PUBLIC emulator_inference PRIVATE yaml-cpp)
+if(TARGET yaml-cpp::yaml-cpp)
+  set(_yaml yaml-cpp::yaml-cpp)
+else()
+  set(_yaml yaml-cpp)
+endif()
+target_link_libraries(emulator_hooks PUBLIC emulator_inference PRIVATE ${_yaml})
 
 if(EMULATOR_ENABLE_TESTS)
   set(_fix ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures)
