@@ -50,6 +50,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 using namespace OMEGA;
@@ -58,7 +59,7 @@ constexpr Geometry Geom   = Geometry::Spherical;
 constexpr Real TestRiCrit = 0.25;
 
 // Layer K of the test columns sits at this height (m)
-static Real testZMid(I4 K) { return -10._Real * (K + 0.5_Real); }
+static Real testZMid(I4 K) { return -10.0_Real * (K + 0.5_Real); }
 
 static bool sameBits(Real A, Real B) {
    return std::memcmp(&A, &B, sizeof(Real)) == 0;
@@ -222,15 +223,15 @@ int initState(TestFields &Flds) {
       for (I4 K = KMin; K <= KMax; ++K) {
          const Real Depth = K - KMin;
          TracerH(Tracers::IndxTemp, ICell, K) +=
-             16._Real - 0.04_Real * Depth * (1._Real + 0.1_Real * std::sin(K));
-         TracerH(Tracers::IndxSalt, ICell, K) += 33._Real + 0.002_Real * Depth;
+             static_cast<Real>(16.0 - 0.04 * Depth * (1.0 + 0.1 * std::sin(K)));
+         TracerH(Tracers::IndxSalt, ICell, K) += 33.0_Real + 0.002_Real * Depth;
       }
       for (I4 K = 0; K < NLevP1; ++K) {
-         Flds.N2H(ICell, K) = 1.e-5_Real * (1._Real + 0.1_Real * K);
-         Flds.RiH(ICell, K) = (K - KMin < 12) ? 0.1_Real : 10._Real + K;
+         Flds.N2H(ICell, K) = static_cast<Real>(1.0e-5 * (1.0 + 0.1 * K));
+         Flds.RiH(ICell, K) = (K - KMin < 12) ? 0.1_Real : 10.0_Real + K;
       }
       Flds.SfcBuoyDownH(ICell) =
-          -1.e-7_Real * (1._Real + 0.01_Real * (ICell % 7));
+          -1.0e-7_Real * (1.0_Real + 0.01_Real * (ICell % 7));
    }
    deepCopy(TracerArray, TracerH);
    Flds.N2          = Array2DReal("TestN2", NCellsSize, NLevP1);
@@ -264,7 +265,7 @@ HostArray3DReal computeTracerTend() {
    TimeInstant Time;
    TimeInterval Interval(1., TimeUnits::Seconds);
 
-   deepCopy(Tend->TracerTend, 0._Real);
+   deepCopy(Tend->TracerTend, 0.0_Real);
    Tend->computeAllTendencies(State, AuxState, TracerArray, 0, 0, 0, Time,
                               Interval);
    return snapshot(Tend->TracerTend);
@@ -355,7 +356,7 @@ Real toyFluxError(const TestFields &Flds, const HostArray2DReal &FluxTempH,
             const Real DRhoDz = -RhoSw / Gravity * Flds.N2H(ICell, K);
             const Real JT     = 1.0e-4 * DTDz + 1.0e-9 * (K + 1);
             const Real JS     = 1.0e-3 * DSDz + 1.0e-4 * DRhoDz +
-                            1.0e-8 * Flds.RiH(ICell, K) -
+                            1.0e-8 * std::min<double>(Flds.RiH(ICell, K), 1000.0) -
                             1.0e-2 * Flds.SfcBuoyDownH(ICell);
             MaxErr = std::max(MaxErr, std::abs(FluxTempH(ICell, K) - JT) /
                                           std::abs(JT));
@@ -480,7 +481,7 @@ int testHook() {
       );
 
    // the calls the model makes every step do nothing when the hook is off
-   Hook.update(TracerArray);
+   Hook.update(OceanState::getDefault(), TracerArray, 0, false);
    Hook.compute(Temp, Salt, Flds.N2, Flds.Ri, Flds.SfcBuoyDown, TestRiCrit);
    Err += check(Hook.NCalls == 0 && Hook.FluxTemp.data() == nullptr,
                 "off: update() runs nothing");
@@ -530,28 +531,178 @@ int testHook() {
    FluxSaltH = snapshot(Hook.FluxSalt);
    Err += checkReplace(Base, computeTracerTend(), FluxTempH, FluxSaltH, "toy");
 
-   // the path the time stepper takes: inputs from Eos, VertMix and KPPMix
-   // (no KPP instance here, so no surface buoyancy flux)
-   deepCopy(Eos::getInstance()->BruntVaisalaFreqSq, Flds.N2);
-   deepCopy(VertMix::getInstance()->GradRichNumSmoothed, Flds.Ri);
-   setZMid();
-   Hook.update(TracerArray);
-   I8 NDiffUpdate = 0;
+   // ---- the path the time stepper takes: update() -----------------------
+   // N2 from Eos, Ri computed by the adapter from the state it is given, and
+   // KPP's surface buoyancy flux only when KPP computed it for this step.
    {
-      const auto FluxTempU = snapshot(Hook.FluxTemp);
-      for (size_t I = 0; I < FluxTempU.extent(0); ++I)
-         for (size_t K = 0; K < FluxTempU.extent(1); ++K)
-            if (!sameBits(FluxTempU(I, K), FluxTempH(I, K)))
-               ++NDiffUpdate;
+      auto *State = OceanState::getDefault();
+      auto *VMix  = VertMix::getInstance();
+      auto *EqSt  = Eos::getInstance();
+      const Real RiCritHost = VMix->ComputeVertMixShear.ShearRiCrit;
+      const Real Poison     = -7.0e33_Real;
+      const Array1DReal NoSfcFlux;
+      const auto sameFlux = [&](const HostArray2DReal &A,
+                                const HostArray2DReal &B) {
+         I8 NDiff = 0;
+         for (size_t I = 0; I < A.extent(0); ++I)
+            for (size_t K = 0; K < A.extent(1); ++K)
+               if (!sameBits(A(I, K), B(I, K)))
+                  ++NDiff;
+         return NDiff;
+      };
+
+      // The fixture's velocity has no vertical shear (Ri would be 1e7
+      // everywhere, more than the toy package's linear formula can take
+      // within the contract's bounds). Give it one for this block.
+      const Array2DReal NormalVelDev = State->getNormalVelocity(0);
+      const auto NormalVelSaved      = snapshot(NormalVelDev);
+      {
+         HostArray2DReal VelH("TestVelH", NormalVelSaved.extent(0),
+                              NormalVelSaved.extent(1));
+         for (size_t IEdge = 0; IEdge < VelH.extent(0); ++IEdge)
+            for (size_t K = 0; K < VelH.extent(1); ++K)
+               VelH(IEdge, K) = 1.0e-8_Real * NormalVelSaved(IEdge, K) +
+                                0.02_Real * K * (1 + (IEdge % 5) * 0.1_Real);
+         deepCopy(NormalVelDev, VelH);
+      }
+
+      // (a) no KPP instance; VertMix's own Ri is poisoned: it must not be read
+      deepCopy(EqSt->BruntVaisalaFreqSq, Flds.N2);
+      deepCopy(VMix->GradRichNumSmoothed, Poison);
+      deepCopy(VMix->GradRichNum, Poison);
+      setZMid();
+      Hook.update(State, TracerArray, 0, false);
+      const auto FluxUpdA = snapshot(Hook.FluxTemp);
+      const auto SaltUpdA = snapshot(Hook.FluxSalt); // J_S sees the sfc flux
+      const auto RiHook   = snapshot(Hook.GradRichNumSmoothed);
+      const auto RiStale  = snapshot(VMix->GradRichNumSmoothed);
+      I8 NStaleTouched    = 0;
+      for (I4 ICell = 0; ICell < Mesh->NCellsAll; ++ICell)
+         for (I4 K = 0; K < VCoord->NVertLayersP1; ++K)
+            if (RiStale(ICell, K) != Poison)
+               ++NStaleTouched;
+      Err += check(Hook.NCalls == 2 && Hook.NNoSfcFlux == 1 &&
+                       NStaleTouched == 0,
+                   "update: runs the package, counts the missing surface "
+                   "flux, leaves VertMix's Ri alone");
+
+      // the native routine on the same state gives the reference Ri
+      Array2DReal TangVel("TestTangVel", Mesh->NEdgesSize, VCoord->NVertLayers);
+      {
+         const Array2DReal NormalVel = State->getNormalVelocity(0);
+         TangentialReconOnEdge TanRecon(Mesh);
+         OMEGA_SCOPE(MinLayerEdgeBot, VCoord->MinLayerEdgeBot);
+         OMEGA_SCOPE(MaxLayerEdgeTop, VCoord->MaxLayerEdgeTop);
+         parallelForOuter(
+             {Mesh->NEdgesAll},
+             KOKKOS_LAMBDA(int IEdge, const TeamMember &Team) {
+                const int KMin   = MinLayerEdgeBot(IEdge);
+                const int KMax   = MaxLayerEdgeTop(IEdge);
+                const int KRange = vertRangeChunked(KMin, KMax);
+                parallelForInner(
+                    Team, KRange, INNER_LAMBDA(int KChunk) {
+                       TanRecon(TangVel, IEdge, KChunk, NormalVel);
+                    });
+             });
+         VMix->computeVertMix(NormalVel, TangVel, EqSt->BruntVaisalaFreqSq);
+      }
+      const auto RiNative = snapshot(VMix->GradRichNumSmoothed);
+      I8 NRiDiff = 0, NRiVaries = 0;
+      Real RiMin = 1.0e30_Real, RiMax = -1.0e30_Real;
+      for (I4 ICell = 0; ICell < Mesh->NCellsAll; ++ICell)
+         for (I4 K = VCoord->MinLayerCellH(ICell);
+              K <= VCoord->MaxLayerCellH(ICell) + 1; ++K) {
+            if (!sameBits(RiHook(ICell, K), RiNative(ICell, K)))
+               ++NRiDiff;
+            if (RiHook(ICell, K) != 100.0_Real)
+               ++NRiVaries;
+            RiMin = std::min(RiMin, RiHook(ICell, K));
+            RiMax = std::max(RiMax, RiHook(ICell, K));
+         }
+      Err += check(NRiDiff == 0 && NRiVaries > 0,
+                   "update: the adapter's Ri is bit for bit computeVertMix's "
+                   "for the same state, not the stale one");
+      Hook.compute(Temp, Salt, Flds.N2, VMix->GradRichNumSmoothed, NoSfcFlux,
+                   RiCritHost);
+      Err += check(sameFlux(FluxUpdA, snapshot(Hook.FluxTemp)) == 0 &&
+                       sameFlux(SaltUpdA, snapshot(Hook.FluxSalt)) == 0 &&
+                       maxAbs(FluxUpdA) > 0,
+                   "update: same J_T, J_S as compute() with the native Ri and no "
+                   "surface flux");
+      if (MachEnv::getDefault()->isMasterTask())
+         std::printf("      update: Ri of the state in [%.3e, %.3e], %lld "
+                     "interfaces differ from the initial value\n",
+                     static_cast<double>(RiMin), static_cast<double>(RiMax),
+                     static_cast<long long>(NRiVaries));
+
+      // (b) a KPP instance whose flux was not computed for this step
+      // (poisoned): it must not be read, the package gets 0
+      KPPMix::init();
+      auto *KPP = KPPMix::getInstance();
+      deepCopy(KPP->SurfaceBuoyancyFlux, Poison);
+      const I8 NNoSfc = Hook.NNoSfcFlux;
+      setZMid();
+      Hook.update(State, TracerArray, 0, false);
+      Err += check(KPP->Enabled && Hook.NNoSfcFlux == NNoSfc + 1 &&
+                       sameFlux(SaltUpdA, snapshot(Hook.FluxSalt)) == 0,
+                   "update: a KPP flux that was not computed this step is "
+                   "not read (package gets 0)");
+
+      // (c) the same instance, flux computed: it is used
+      deepCopy(KPP->SurfaceBuoyancyFlux, Flds.SfcBuoyDown);
+      setZMid();
+      Hook.update(State, TracerArray, 0, true);
+      const auto FluxUpdC = snapshot(Hook.FluxSalt);
+      Hook.compute(Temp, Salt, Flds.N2, VMix->GradRichNumSmoothed,
+                   Flds.SfcBuoyDown, RiCritHost);
+      Err += check(Hook.NNoSfcFlux == NNoSfc + 1 &&
+                       sameFlux(FluxUpdC, snapshot(Hook.FluxSalt)) == 0 &&
+                       sameFlux(FluxUpdC, SaltUpdA) > 0,
+                   "update: a KPP flux computed this step is used");
+
+      // (d) KPP present but disabled
+      KPP->Enabled = false;
+      deepCopy(KPP->SurfaceBuoyancyFlux, Poison);
+      setZMid();
+      Hook.update(State, TracerArray, 0, true);
+      Err += check(sameFlux(SaltUpdA, snapshot(Hook.FluxSalt)) == 0,
+                   "update: a disabled KPP gives no surface flux");
+      KPPMix::destroyInstance();
+      deepCopy(NormalVelDev, NormalVelSaved);
    }
-   Err += check(Hook.NCalls == 2 && NDiffUpdate == 0,
-                "replace: update() runs the package on the model's own "
-                "fields (same J_T)");
+
+   // ---- the adapter serves one site@version ----------------------------
+   {
+      bool ThrowsOther = false, ThrowsV2 = false, AcceptsOwn = true;
+      std::string Msg;
+      try {
+         HookNonLocalFlux::requireSite("omega.vmix.nonlocal_flux@2");
+      } catch (const std::runtime_error &Ex) {
+         ThrowsV2 = true;
+         Msg      = Ex.what();
+      }
+      try {
+         HookNonLocalFlux::requireSite("p3.warm_rain@1");
+      } catch (const std::runtime_error &) {
+         ThrowsOther = true;
+      }
+      try {
+         HookNonLocalFlux::requireSite(HookNonLocalFlux::SiteKey);
+      } catch (const std::runtime_error &) {
+         AcceptsOwn = false;
+      }
+      Err += check(ThrowsV2 && ThrowsOther && AcceptsOwn &&
+                       Msg.find("omega.vmix.nonlocal_flux@2") !=
+                           std::string::npos &&
+                       std::string(HookNonLocalFlux::SiteKey) ==
+                           "omega.vmix.nonlocal_flux@1",
+                   "site check: only omega.vmix.nonlocal_flux@1 is accepted");
+   }
 
    // ---- a failing package, OnError = native ---------------------------
    Hook.init("replace", Toy, "native", "", SitePkgs, Mesh, VCoord);
    setZMid();
-   Hook.compute(Temp, Salt, Flds.N2, Flds.Ri, Flds.SfcBuoyDown, -1._Real);
+   Hook.compute(Temp, Salt, Flds.N2, Flds.Ri, Flds.SfcBuoyDown, -1.0_Real);
    Err += check(Hook.NFallbacks == 1 && maxAbs(snapshot(Hook.FluxTemp)) == 0 &&
                     maxAbs(snapshot(Hook.FluxSalt)) == 0,
                 "native: a NaN from the package is counted and gives no flux");

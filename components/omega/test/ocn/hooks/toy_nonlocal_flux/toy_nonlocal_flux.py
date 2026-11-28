@@ -16,7 +16,7 @@ class Toy:
         k = np.arange(n) % nlevp1               # interface index, 0 at the top
         outputs["J_T"][:] = 1.0e-4 * inputs["dTdz"] + 1.0e-9 * (k + 1)
         outputs["J_S"][:] = (1.0e-3 * inputs["dSdz"] + 1.0e-4 * inputs["drhodz"]
-                             + 1.0e-8 * inputs["Ri"]
+                             + 1.0e-8 * np.minimum(inputs["Ri"], 1000.0)  # Ri has no upper bound
                              + 1.0e-2 * inputs["surface_buoyancy_flux"])
         outputs["active"][:] = inputs["wet"]
         if inputs["ri_crit"][0] < 0:

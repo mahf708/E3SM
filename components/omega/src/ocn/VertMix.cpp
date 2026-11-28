@@ -243,6 +243,70 @@ void VertMix::init() {
    }
 } // end init
 
+/// Smoothed gradient Richardson number of a given state, for callers that
+/// need it outside the implicit-mixing call (the nonlocal-flux hook). The
+/// kernels are those of VertMixImplicit and computeVertMix.
+void VertMix::computeGradRichNumSmoothed(
+    const Array2DReal &NormalVelocity, const Array2DReal &BruntVaisalaFreqSq,
+    const Array2DReal &TangVelWork, const Array2DReal &Ri,
+    const Array2DReal &RiSmoothed) const {
+   OMEGA_SCOPE(LocComputeGradRichardsonNum, ComputeGradRichardsonNum);
+   OMEGA_SCOPE(LocOneTwoOneFilter, ComputeOneTwoOneFilter);
+   OMEGA_SCOPE(MinLayerCell, VCoord->MinLayerCell);
+   OMEGA_SCOPE(MaxLayerCell, VCoord->MaxLayerCell);
+   OMEGA_SCOPE(MinLayerEdgeBot, VCoord->MinLayerEdgeBot);
+   OMEGA_SCOPE(MaxLayerEdgeTop, VCoord->MaxLayerEdgeTop);
+
+   TangentialReconOnEdge TanReconEdge(Mesh);
+   parallelForOuter(
+       "HookRi-TangVel", {Mesh->NEdgesAll},
+       KOKKOS_LAMBDA(int IEdge, const TeamMember &Team) {
+          const int KMin   = MinLayerEdgeBot(IEdge);
+          const int KMax   = MaxLayerEdgeTop(IEdge);
+          const int KRange = vertRangeChunked(KMin, KMax);
+          parallelForInner(
+              Team, KRange, INNER_LAMBDA(int KChunk) {
+                 TanReconEdge(TangVelWork, IEdge, KChunk, NormalVelocity);
+              });
+       });
+
+   const Real RiInit = ComputeGradRichardsonNum.RiInitValue;
+   parallelForOuter(
+       "HookRi-Compute", {Mesh->NCellsAll},
+       KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
+          const int KTop = MinLayerCell(ICell);
+          const int KBot = MaxLayerCell(ICell) + 1;
+          parallelForInner(
+              Team, Range{KTop, KBot}, INNER_LAMBDA(int K) {
+                 Ri(ICell, K)         = RiInit;
+                 RiSmoothed(ICell, K) = RiInit;
+              });
+          teamBarrier(Team);
+
+          const int KMin   = MinLayerCell(ICell) + 1;
+          const int KMax   = MaxLayerCell(ICell);
+          const int KRange = vertRangeChunked(KMin, KMax);
+          parallelForInner(
+              Team, KRange, INNER_LAMBDA(int KChunk) {
+                 LocComputeGradRichardsonNum(Ri, ICell, KChunk, NormalVelocity,
+                                             TangVelWork, BruntVaisalaFreqSq);
+              });
+          teamBarrier(Team);
+          Kokkos::single(
+              PerTeam(Team), INNER_LAMBDA() {
+                 Ri(ICell, MinLayerCell(ICell))     = Ri(ICell, KMin);
+                 Ri(ICell, MaxLayerCell(ICell) + 1) = Ri(ICell, KMax);
+              });
+       });
+   parallelForOuter(
+       "HookRi-Smooth",
+       LaunchConfig({Mesh->NCellsAll},
+                    TeamScratch<Real>(2 * VCoord->NVertLayersP1)),
+       KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
+          LocOneTwoOneFilter(Team, RiSmoothed, ICell, Ri);
+       });
+}
+
 /// Compute diffusivity and viscosity for all cells/layers (no displacement)
 void VertMix::computeVertMix(const Array2DReal &NormalVelocity,
                              const Array2DReal &TangentialVelocity,
