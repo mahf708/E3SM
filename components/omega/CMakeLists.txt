@@ -86,6 +86,11 @@ check_setup()
 # build Omega, and generate tests                          #
 ###########################################################
 
+if(OMEGA_ENABLE_HOOKS)
+  # the named-hook runtime ships a Fortran module for Fortran hosts
+  enable_language(Fortran)
+endif()
+
 add_subdirectory(external)
 add_subdirectory(src)
 

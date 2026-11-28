@@ -149,6 +149,10 @@ KPPNonLocalTracerFluxOnCell::KPPNonLocalTracerFluxOnCell(
     : Enabled(false), MinLayerCell(VCoord->MinLayerCell),
       MaxLayerCell(VCoord->MaxLayerCell) {}
 
+HookNonLocalTracerFluxOnCell::HookNonLocalTracerFluxOnCell(
+    const HorzMesh *Mesh, const VertCoord *VCoord)
+    : MinLayerCell(VCoord->MinLayerCell), MaxLayerCell(VCoord->MaxLayerCell) {}
+
 TracerHyperDiffOnCell::TracerHyperDiffOnCell(const HorzMesh *Mesh,
                                              const VertCoord *VCoord)
     : NEdgesOnCell(Mesh->NEdgesOnCell), EdgesOnCell(Mesh->EdgesOnCell),

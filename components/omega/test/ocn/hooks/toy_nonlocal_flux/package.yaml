@@ -1,0 +1,17 @@
+implements: omega.vmix.nonlocal_flux@1
+backend: python
+options: {python_module: toy_nonlocal_flux}
+units:
+  dTdz: degC m-1
+  dSdz: g kg-1 m-1
+  drhodz: kg m-4
+  Ri: "1"
+  surface_buoyancy_flux: m2 s-3
+  wet: "1"
+  ncell: "1"
+  nlevp1: "1"
+  ri_crit: "1"
+  J_T: degC m s-1
+  J_S: g kg-1 m s-1
+sha256:
+  toy_nonlocal_flux.py: ab9a1bf38a3a1051d3fd617d998fb101f5a18102f846e6c30c4553701b98c08b

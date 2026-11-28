@@ -261,3 +261,28 @@ endif()
 if (NOT TARGET cpptrace::cpptrace)
 	add_library(cpptrace::cpptrace ALIAS cpptrace-lib)
 endif()
+
+# Add the named-hook runtime (RFC 0001) and the inference backends it runs
+# packages with, from components/emulators. Reuse-if-present, as above.
+# The Python backend needs -DEMULATOR_ENABLE_PYTHON=ON (and Python3_EXECUTABLE);
+# the LibTorch one needs the emulator::torch target of components/emulators.
+if (OMEGA_ENABLE_HOOKS)
+	set(_EMULATORS_ROOT ${E3SM_ROOT}/components/emulators)
+	if (NOT TARGET emulator_field_types)
+		add_library(emulator_field_types INTERFACE)
+		target_include_directories(emulator_field_types INTERFACE
+		  ${_EMULATORS_ROOT}/include)
+	endif()
+	if (NOT TARGET emulator_inference)
+		add_subdirectory(
+		  ${_EMULATORS_ROOT}/inference
+		  ${CMAKE_CURRENT_BINARY_DIR}/emulators/inference
+		)
+	endif()
+	if (NOT TARGET emulator_hooks)
+		add_subdirectory(
+		  ${_EMULATORS_ROOT}/hooks
+		  ${CMAKE_CURRENT_BINARY_DIR}/emulators/hooks
+		)
+	endif()
+endif()
