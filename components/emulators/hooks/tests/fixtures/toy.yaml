@@ -12,3 +12,5 @@ outputs:
   z:  {units: "1"}
 masks:
   valid: {doc: x > 0}
+host:
+  commits: "y where valid, else native"

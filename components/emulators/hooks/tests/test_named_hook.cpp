@@ -57,6 +57,12 @@ TEST_CASE("package checks fail loudly at init", "[hooks]") {
   REQUIRE_THROWS_AS(NamedHook(kContract, opts("sideways", "stub_pkg")), HookError);
 }
 
+TEST_CASE("package param ranges are enforced", "[hooks]") {
+  NamedHook h(kContract, opts("replace", "stub_pkg"));
+  REQUIRE_NOTHROW(h.set_param("dt", 2.0));
+  REQUIRE_THROWS_WITH(h.set_param("dt", 300.0), Catch::Contains("valid for dt in"));
+}
+
 TEST_CASE("stub backend runs the whole path", "[hooks]") {
   NamedHook h(kContract, opts("replace", "stub_pkg"));
   REQUIRE(h.mode() == Mode::Replace);

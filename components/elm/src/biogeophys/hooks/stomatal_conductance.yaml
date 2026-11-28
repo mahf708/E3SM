@@ -37,8 +37,9 @@ masks:
 host:
   where_mask_false: native
   not_sent: night leaves (par_z <= 0) keep the native rs = min(rsmax0, cf/bbb)
-  commits: [gs_mol, rs_z, ci_z]   # ci_z is re-diagnosed from the committed gs with the native formula
-  does_not_change: [an, ag, psn_z, lmr_z, rh_leaf]   # assimilation stays the native Ball-Berry solution
+  commits: "gs_mol = valid ? max(gs, 1) : native; rs_z = min(cf/gs_mol, rsmax0); ci_z re-diagnosed from gs_mol (native formula)"
+  modifies: [gs_mol, rs_z, ci_z]
+  stays_native: [an, ag, psn_z, lmr_z, rh_leaf]   # assimilation stays the native Ball-Berry solution
   limiters:
     - gs >= 1 umol m-2 s-1 (the hard floor ELM applies to bbb)
     - rs_z = min(cf/gs, rsmax0), rsmax0 = 2e4 s m-1 (the native statement, all modes)

@@ -91,7 +91,7 @@ foreach (P3_LIB IN LISTS P3_LIBS)
   target_link_libraries(${P3_LIB} eamxx_physics_share scream_share)
   if (EAMXX_ENABLE_INFERENCE)
     # For the p3.warm_rain named hook (contract in hooks/)
-    target_link_libraries(${P3_LIB} emulator_hooks)
+    target_link_libraries(${P3_LIB} emulator_hooks_core)
     target_compile_definitions(${P3_LIB} PUBLIC EAMXX_HAS_INFERENCE)
     target_compile_definitions(${P3_LIB} PRIVATE
       P3_HOOKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/hooks"

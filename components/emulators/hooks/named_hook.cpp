@@ -135,6 +135,18 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
   check_units(contract_.params);
   check_units(contract_.outputs);
 
+  // 2b. Params the package can be used with (e.g. the time step it was trained
+  //     for): set_param refuses values outside these ranges.
+  if (p["params"]) {
+    for (const auto& kv : p["params"]) {
+      const auto name = kv.first.as<std::string>();
+      if (!contract_.find(contract_.params, name))
+        throw HookError(site + ": package.yaml params: '" + name + "' is not a contract param");
+      param_ranges_[name] = {get_number(kv.second, "min").value_or(-std::numeric_limits<double>::max()),
+                             get_number(kv.second, "max").value_or(std::numeric_limits<double>::max())};
+    }
+  }
+
   // 3. Checksums of every listed file; the package's identity is the hash of
   //    package.yaml, which contains them.
   if (p["sha256"]) {
@@ -189,6 +201,11 @@ std::span<double> NamedHook::input(const std::string& name, std::int64_t n) {
 void NamedHook::set_param(const std::string& name, double value) {
   if (!contract_.find(contract_.params, name))
     throw HookError(contract_.site + ": '" + name + "' is not a param");
+  if (auto r = param_ranges_.find(name); r != param_ranges_.end() &&
+      !(value >= r->second.first && value <= r->second.second))
+    throw HookError(contract_.site + ": the package is valid for " + name + " in [" +
+                    std::to_string(r->second.first) + ", " + std::to_string(r->second.second) +
+                    "], the host gives " + std::to_string(value));
   params_[name] = value;
 }
 
@@ -244,18 +261,32 @@ bool NamedHook::run(std::int64_t n) {
   }
   stats_.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
-  // Check every output before the host may commit anything.
+  // Check every output before the host may commit anything. One branch-light
+  // pass per output (a NaN fails both comparisons); only on failure a second
+  // pass finds the first bad point for the message.
   for (const auto& f : outs) {
     if (!why.empty()) break;
     const auto& v = out_[f.name];
     const bool is_mask = std::find(contract_.masks.begin(), contract_.masks.end(), f.name) != contract_.masks.end();
-    for (std::int64_t i = 0; i < n && why.empty(); ++i) {
+    const double lo = f.min.value_or(-std::numeric_limits<double>::max());
+    const double hi = f.max.value_or(std::numeric_limits<double>::max());
+    bool bad = false;
+    if (is_mask) {
+      for (std::int64_t i = 0; i < n; ++i) bad |= !(v[i] == 0.0 || v[i] == 1.0);
+    } else {
+      for (std::int64_t i = 0; i < n; ++i) bad |= !(v[i] >= lo && v[i] <= hi);
+    }
+    if (!bad) continue;
+    for (std::int64_t i = 0; i < n; ++i) {
       const double x = v[i];
       if (!std::isfinite(x)) why = f.name + " is not finite";
       else if (is_mask && x != 0.0 && x != 1.0) why = f.name + " is not 0/1";
-      else if (f.min && x < *f.min) why = f.name + " below min";
-      else if (f.max && x > *f.max) why = f.name + " above max";
-      if (!why.empty()) why += " at point " + std::to_string(i) + " (value " + std::to_string(x) + ")";
+      else if (x < lo) why = f.name + " below min";
+      else if (x > hi) why = f.name + " above max";
+      if (!why.empty()) {
+        why += " at point " + std::to_string(i) + " (value " + std::to_string(x) + ")";
+        break;
+      }
     }
   }
   if (!ok && why.empty()) why = "backend reported failure";

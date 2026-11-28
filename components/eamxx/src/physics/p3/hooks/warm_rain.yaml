@@ -38,6 +38,7 @@ masks:
   use_rain:  {doc: 1 where P3 commits nr_selfcollect_tend}
 
 host:                           # what P3 promises (reviewed, not machine-checked)
+  commits: "rate = use_x ? hook rate : P3 rate (autoconversion x autoconv_fallback_scale), per process group"
   where_mask_false: P3's own rate; autoconversion times autoconv_fallback_scale
   on_fallback: P3's own rates everywhere, unscaled (a rejected batch is not merged)
   precip_off: with do_precip_off, autoconversion stays 0 whatever the hook says

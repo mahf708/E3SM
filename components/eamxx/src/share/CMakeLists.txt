@@ -30,7 +30,7 @@ add_subdirectory(data_managers)
 
 # Named hooks (RFC 0001) and the python inference backend of components/emulators,
 # for processes with hook sites. It embeds the python of Python3_EXECUTABLE.
-if (EAMXX_ENABLE_INFERENCE AND NOT TARGET emulator_hooks)
+if (EAMXX_ENABLE_INFERENCE AND NOT TARGET emulator_hooks_core)
   set (EMULATOR_ENABLE_PYTHON ON CACHE BOOL "Build the Python inference backend" FORCE)
   set (EMULATORS_DIR ${SCREAM_BASE_DIR}/../emulators)
   if (NOT TARGET emulator_field_types)

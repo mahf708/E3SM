@@ -1,3 +1,4 @@
 implements: test.toy@1
 backend: stub
+params: {dt: {min: 1.0, max: 10.0}}   # the package is valid for these time steps only
 units: {x: m, w: "1", dt: s, y: m s, z: "1"}

@@ -116,6 +116,7 @@ private:
   std::unique_ptr<e3sm::emulator::inference::InferenceBackend> backend_;
   std::map<std::string, std::vector<double>> in_, out_;
   std::map<std::string, double> params_;
+  std::map<std::string, std::pair<double, double>> param_ranges_; ///< from package.yaml params:
   HookStats stats_;
   std::int64_t n_ = 0;
   bool stub_ = false; ///< stub writes nothing: outputs and masks stay 0 (host commits native)
