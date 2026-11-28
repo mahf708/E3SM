@@ -203,13 +203,14 @@ end function bfb_expm1
 
   !==========================================================================================!
   subroutine p3_warm_rain_hook_init(contract, mode, package, on_error, python_path, &
-                                    autoconv_fallback_scale, cloud_self_collection)
+                                    autoconv_fallback_scale, cloud_self_collection, max_fallbacks)
     ! Sets up the named hook p3.warm_rain. mode: 'off' | 'shadow' | 'replace'.
     use scream_abortutils, only : endscreamrun
     character(len=*), intent(in) :: contract, mode, package, on_error, python_path
     real(rtype),      intent(in) :: autoconv_fallback_scale
     logical,          intent(in) :: cloud_self_collection
-    integer :: ierr
+    integer, optional, intent(in) :: max_fallbacks
+    integer :: ierr, maxfb
 
     warm_rain_autoconv_fallback_scale = autoconv_fallback_scale
     warm_rain_cloud_self_collection   = cloud_self_collection
@@ -218,11 +219,12 @@ end function bfb_expm1
        return
     end if
 #ifdef P3_NAMED_HOOKS
-    call hook_create(warm_rain_hook, contract, mode, package, on_error, python_path, ierr)
+    maxfb = -1
+    if (present(max_fallbacks)) maxfb = max_fallbacks
+    ! this code implements p3.warm_rain@1: the runtime refuses any other contract version
+    call hook_create(warm_rain_hook, contract, mode, package, on_error, python_path, ierr, &
+                     expect='p3.warm_rain@1', max_fallbacks=maxfb)
     if (ierr /= 0) call hook_fail(trim(hook_error_message()))
-    ! this code implements p3.warm_rain@1: refuse any other contract version
-    if (index(hook_provenance(warm_rain_hook), 'p3.warm_rain@1 ') /= 1) &
-         call hook_fail('contract is not p3.warm_rain@1: '//trim(hook_provenance(warm_rain_hook)))
     warm_rain_hook_mode = hook_mode(warm_rain_hook)
     if (masterproc) write(iulog,*) 'P3 named hook: ', trim(hook_provenance(warm_rain_hook))
 #else

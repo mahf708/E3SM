@@ -174,6 +174,7 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
 
   // 3. Checksums of every listed file; the package's identity is the hash of
   //    package.yaml, which contains them.
+  pinned_ = p["sha256"] && p["sha256"].size() > 0;
   if (p["sha256"]) {
     for (const auto& kv : p["sha256"]) {
       const auto file = kv.first.as<std::string>();
@@ -226,6 +227,7 @@ std::string NamedHook::provenance() const {
   std::ostringstream s;
   s << contract_.key() << " mode=" << to_string(mode_);
   if (active()) s << " package=" << package_dir_ << " sha256=" << package_sha_
+                  << (pinned_ ? "" : " (files NOT pinned: package.yaml lists no sha256)")
                   << " backend=" << backend_->name();
   return s.str();
 }
@@ -241,7 +243,11 @@ std::vector<std::int64_t> NamedHook::shape_of(const FieldSpec& f, std::int64_t n
   if (!contract_.has_dims) return {n};
   if (sizes_.empty()) throw HookError(contract_.site + ": this contract has dims: call set_dims() first");
   std::vector<std::int64_t> s;
-  for (const auto& d : f.dims.empty() ? contract_.batch : f.dims) s.push_back(sizes_.at(d));
+  for (const auto& d : f.dims.empty() ? contract_.batch : f.dims) {
+    auto it = sizes_.find(d);
+    if (it == sizes_.end()) throw HookError(contract_.site + ": dim '" + d + "' has no size (set_dims/hook_set_dim)");
+    s.push_back(it->second);
+  }
   return s;
 }
 
@@ -265,11 +271,14 @@ std::span<double> NamedHook::input(const std::string& name, std::int64_t n) {
 void NamedHook::set_param(const std::string& name, double value) {
   if (!contract_.find(contract_.params, name))
     throw HookError(contract_.site + ": '" + name + "' is not a param");
+  // Out of the package's range: not an exception here, so that on_error decides
+  // (a shadow hook must never stop a run); the next run() fails with this reason.
   if (auto r = param_ranges_.find(name); r != param_ranges_.end() &&
       !(value >= r->second.first && value <= r->second.second))
-    throw HookError(contract_.site + ": the package is valid for " + name + " in [" +
-                    std::to_string(r->second.first) + ", " + std::to_string(r->second.second) +
-                    "], the host gives " + std::to_string(value));
+    param_refusal_ = "the package is valid for " + name + " in [" + std::to_string(r->second.first) +
+                     ", " + std::to_string(r->second.second) + "], the host gives " + std::to_string(value);
+  else if (param_refusal_.rfind("the package is valid for " + name + " ", 0) == 0)
+    param_refusal_.clear();
   params_[name] = value;
 }
 
@@ -289,6 +298,13 @@ bool NamedHook::run() {
 bool NamedHook::run(std::int64_t n) {
   if (contract_.has_dims && n >= 0) {
     // Fortran/C callers pass n; with dims it must agree with the batch size
+    std::int64_t total = 1;
+    for (const auto& d : contract_.batch) {
+      if (!sizes_.count(d)) throw HookError(contract_.site + ": dim '" + d + "' has no size (set_dims/hook_set_dim)");
+      total *= sizes_.at(d);
+    }
+    if (n != total)
+      throw HookError(contract_.site + ": run(" + std::to_string(n) + ") but the batch dims give " + std::to_string(total));
     return run_impl(-1);
   }
   return run_impl(n);
@@ -343,8 +359,8 @@ bool NamedHook::run_impl(std::int64_t n) {
   // Inputs with declared bounds (the package's training domain, or physical
   // limits) are checked before the backend runs: an out-of-range input fails
   // the batch like a bad output, under the same on_error policy.
-  std::string why;
-  {
+  std::string why = param_refusal_;
+  if (why.empty()) {
     e3sm::emulator::inference::FpeGuard no_fpe;
     for (const auto& f : contract_.inputs) {
       if (!f.min && !f.max) continue;
@@ -411,7 +427,7 @@ bool NamedHook::run_impl(std::int64_t n) {
   if (on_error_ == OnError::Abort)
     throw HookError(contract_.site + ": " + why + " [on_error=abort]");
   ++stats_.fallbacks;
-  if (max_fallbacks_ >= 0 && stats_.fallbacks > max_fallbacks_)
+  if (mode_ == Mode::Replace && max_fallbacks_ >= 0 && stats_.fallbacks > max_fallbacks_)
     throw HookError(contract_.site + ": " + why + " [fallback " + std::to_string(stats_.fallbacks) +
                     " exceeds max_fallbacks=" + std::to_string(max_fallbacks_) + "]");
   ready_ = true; // zeroed outputs, masks 0: the host commits native

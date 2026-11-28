@@ -46,6 +46,19 @@ int hook_create(const char* contract, const char* mode, const char* package,
   });
 }
 
+// Same, with the host's expected site@version ("" for none) and max_fallbacks (-1: none).
+int hook_create2(const char* contract, const char* mode, const char* package,
+                 const char* on_error, const char* python_path, const char* expect,
+                 std::int64_t max_fallbacks, void** handle) {
+  *handle = nullptr;
+  return guard([&] {
+    HookOptions o{mode, package, on_error, python_path};
+    o.expect = expect;
+    o.max_fallbacks = max_fallbacks;
+    *handle = new NamedHook(contract, o);
+  });
+}
+
 void hook_destroy(void* h) { delete static_cast<NamedHook*>(h); } // null is fine
 
 int hook_set_dim(void* h, const char* name, std::int64_t size) {

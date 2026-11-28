@@ -13,7 +13,9 @@ program test_hook_fortran
   x = [-1.0d0, 0.0d0, 2.0d0, 3.0d0]
   w = 1.0d0
 
-  call hook_create(h, F//'/toy.yaml', 'off', '', 'abort', '', ierr)
+  call hook_create(h, F//'/toy.yaml', 'off', '', 'abort', '', ierr, expect='test.toy@2')
+  call check(ierr /= 0 .and. index(hook_error_message(), 'expects test.toy@2') > 0, 'expect refuses a wrong version')
+  call hook_create(h, F//'/toy.yaml', 'off', '', 'abort', '', ierr, expect='test.toy@1')
   call check(ierr == 0 .and. .not. hook_active(h), 'off is inert')
   call hook_destroy(h)
 

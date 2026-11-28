@@ -171,6 +171,19 @@ CreateCase(v1_pkg_v2_host shadow native 1.0 1 false abort 2)
 set_tests_properties(${TEST_BASE_NAME}_v1_pkg_v2_host PROPERTIES
   PASS_REGULAR_EXPRESSION "p3.warm_rain@2: package implements")
 
+# The SDM package as TorchScript through the libtorch backend (optional: give the
+# package directory, e.g. named-hooks examples/01-p3-warm-rain/package/sdm_warm_rain_v1_libtorch).
+# It must give the same answers as the python package.
+set (EAMXX_P3_HOOK_TS_PACKAGE "" CACHE PATH "TorchScript package for p3.warm_rain@1 (optional test)")
+if (EMULATOR_ENABLE_LIBTORCH AND EAMXX_P3_HOOK_TS_PACKAGE)
+  CreateCase(sdm_py replace sdm 0.36 1)
+  set (SDM_PACKAGE_SAVE ${SDM_PACKAGE})
+  set (SDM_PACKAGE ${EAMXX_P3_HOOK_TS_PACKAGE})
+  CreateCase(sdm_ts replace sdm 0.36 1)
+  set (SDM_PACKAGE ${SDM_PACKAGE_SAVE})
+  CompareCases(sdm_ts_vs_py sdm_ts 1 sdm_py 1)
+endif()
+
 # The SDM-trained emulator, with the autoconversion fallback its authors suggest.
 # torch does not always compute a grid point in exactly the same way in batches of
 # different sizes, so runs on different numbers of ranks agree to round-off of the

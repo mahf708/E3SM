@@ -155,6 +155,7 @@ module micro_p3_interface
    character(len=256) :: hook_p3_warm_rain_contract = ' '      ! eamxx/src/physics/p3/hooks/warm_rain.yaml
    character(len=256) :: hook_python_path           = ' '      ! site-packages of the embedded python
    real(rtype)        :: hook_p3_warm_rain_autoconv_fallback_scale = 1._rtype
+   integer            :: hook_p3_warm_rain_max_fallbacks = -1      ! abort after this many (replace); -1: no limit
 
    contains
 !===============================================================================
@@ -176,7 +177,8 @@ subroutine micro_p3_readnl(nlfile)
        p3_qc_accret_expon, p3_wbf_coeff, p3_max_mean_rain_size, p3_embryonic_rain_size, &
        do_prescribed_CCN, do_Cooper_inP3, p3_mincdnc, micro_nccons, &
        hook_p3_warm_rain_mode, hook_p3_warm_rain_package, hook_p3_warm_rain_on_error, &
-       hook_p3_warm_rain_contract, hook_python_path, hook_p3_warm_rain_autoconv_fallback_scale
+       hook_p3_warm_rain_contract, hook_python_path, hook_p3_warm_rain_autoconv_fallback_scale, &
+       hook_p3_warm_rain_max_fallbacks
 
   !-----------------------------------------------------------------------------
 
@@ -238,6 +240,7 @@ subroutine micro_p3_readnl(nlfile)
   call mpibcast(hook_p3_warm_rain_contract, len(hook_p3_warm_rain_contract), mpichar, 0, mpicom)
   call mpibcast(hook_python_path,           len(hook_python_path),           mpichar, 0, mpicom)
   call mpibcast(hook_p3_warm_rain_autoconv_fallback_scale, 1,                mpir8,   0, mpicom)
+  call mpibcast(hook_p3_warm_rain_max_fallbacks,           1,                mpiint,  0, mpicom)
 
 #endif
 
@@ -507,7 +510,7 @@ end subroutine micro_p3_readnl
     ! Named hook p3.warm_rain (off unless the namelist says otherwise)
     call p3_warm_rain_hook_init(hook_p3_warm_rain_contract, hook_p3_warm_rain_mode, &
          hook_p3_warm_rain_package, hook_p3_warm_rain_on_error, hook_python_path, &
-         hook_p3_warm_rain_autoconv_fallback_scale, .true.)
+         hook_p3_warm_rain_autoconv_fallback_scale, .true., hook_p3_warm_rain_max_fallbacks)
     if (warm_rain_hook_mode /= 0) then
        ! raw hook outputs, before P3's limiters (RFC 0001 §4.4 'output')
        call addfld('P3HOOK_qc2qr_autoconv', (/ 'lev' /), 'A', 'kg/kg/s', 'p3.warm_rain hook: autoconversion (raw)')

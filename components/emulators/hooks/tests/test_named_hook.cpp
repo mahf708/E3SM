@@ -47,6 +47,8 @@ TEST_CASE("mode off loads nothing", "[hooks]") {
   NamedHook h(kContract, opts("off", "does_not_exist"));
   REQUIRE_FALSE(h.active());
   REQUIRE(h.provenance() == "test.toy@1 mode=off");
+  NamedHook s(kContract, opts("shadow", "stub_pkg"));
+  REQUIRE(s.provenance().find("NOT pinned") != std::string::npos); // stub_pkg lists no sha256
   NamedHook inert;
   REQUIRE_FALSE(inert.active());
 }
@@ -57,10 +59,21 @@ TEST_CASE("package checks fail loudly at init", "[hooks]") {
   REQUIRE_THROWS_AS(NamedHook(kContract, opts("sideways", "stub_pkg")), HookError);
 }
 
-TEST_CASE("package param ranges are enforced", "[hooks]") {
-  NamedHook h(kContract, opts("replace", "stub_pkg"));
-  REQUIRE_NOTHROW(h.set_param("dt", 2.0));
-  REQUIRE_THROWS_WITH(h.set_param("dt", 300.0), Catch::Contains("valid for dt in"));
+TEST_CASE("package param ranges: on_error decides; shadow never stops", "[hooks]") {
+  {
+    NamedHook h(kContract, opts("replace", "stub_pkg", "auto"));   // auto -> abort in replace
+    fill(h, {1.0});
+    h.set_param("dt", 300.0);                             // refused, but not here
+    REQUIRE_THROWS_WITH(h.run(1), Catch::Contains("valid for dt in"));
+    h.set_param("dt", 2.0);                               // back in range: usable again
+    REQUIRE(h.run(1));
+  }
+  {
+    NamedHook h(kContract, opts("shadow", "stub_pkg", "auto"));    // auto -> native in shadow
+    fill(h, {1.0});
+    h.set_param("dt", 300.0);
+    REQUIRE_FALSE(h.run(1));                              // falls back, never throws
+  }
 }
 
 TEST_CASE("stub backend runs the whole path", "[hooks]") {
@@ -175,6 +188,7 @@ TEST_CASE("per-field dims: shaped arrays, per-column fields and masks", "[hooks]
   REQUIRE(t.size() == 12);
   REQUIRE(ts.size() == 3);
   REQUIRE_THROWS_AS(h.input("t", 5), HookError); // the host's count must match the dims
+  REQUIRE_THROWS_WITH(h.run(7), Catch::Contains("batch dims give 12"));
   for (int i = 0; i < 3; ++i) {
     ts[i] = i == 1 ? -1.0 : 1.0;
     for (int k = 0; k < 4; ++k) t[i * 4 + k] = 10.0 * i + k; // last dim fastest

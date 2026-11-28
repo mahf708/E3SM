@@ -32,6 +32,7 @@
  *   package                  directory with package.yaml
  *   on_error                 abort | native | auto                  (auto: abort in
  *                            replace, native in shadow)
+ *   max_fallbacks            abort after this many fallbacks in replace mode (-1: no limit)
  *   autoconv_fallback_scale  factor on P3's autoconversion where use_cloud = 0 (1)
  *   cloud_self_collection    use the hook's droplet self-collection   (true)
  *   version                  1 or 2 (contract version; @2 adds cld_frac_l, cld_frac_r,
@@ -85,6 +86,7 @@ void P3Microphysics::init_warm_rain_emulator ()
   };
   opts.package  = get("package", "");
   opts.on_error = get("on_error", "auto");
+  if (p.isParameter("max_fallbacks")) opts.max_fallbacks = p.get<int>("max_fallbacks");
   // This code implements p3.warm_rain@1 and @2 (@2 adds cloud/rain fractions)
   const int version = p.isParameter("version") ? p.get<int>("version") : 1;
   EKAT_REQUIRE_MSG (version == 1 || version == 2, "[P3Microphysics] Error! hooks.warm_rain.version must be 1 or 2.\n");

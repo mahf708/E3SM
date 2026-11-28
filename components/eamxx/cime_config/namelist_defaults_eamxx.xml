@@ -268,6 +268,7 @@ be lost if SCREAM_HACK_XML is not enabled.
           <package type="string" doc="Directory of the package (with package.yaml)"></package>
           <version type="integer" valid_values="1,2" doc="Contract version: 1 (cell averages) or 2 (adds cloud and rain fractions and qc relative variance)">1</version>
           <on_error type="string" valid_values="auto,abort,native" doc="If the hook's outputs fail the checks: stop, or use P3's rates for that step; auto = abort in replace, native in shadow">auto</on_error>
+          <max_fallbacks type="integer" doc="Abort after this many rejected batches in replace mode (-1: no limit)">-1</max_fallbacks>
           <autoconv_fallback_scale type="real" doc="Factor on P3's autoconversion where the hook's use_cloud mask is 0 (replace mode)">1.0</autoconv_fallback_scale>
           <cloud_self_collection type="logical" doc="Use the hook's droplet self-collection (it is zero in P3)">true</cloud_self_collection>
           <skip_native type="logical" doc="P3 computes no warm-rain rates and commits the hook's everywhere, whatever its masks say (replace mode, on_error abort)">false</skip_native>

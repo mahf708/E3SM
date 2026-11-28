@@ -22,6 +22,13 @@ module named_hooks_mod
       character(kind=c_char), intent(in) :: contract(*), mode(*), package(*), on_error(*), pypath(*)
       type(c_ptr), intent(out) :: h
     end function
+    integer(c_int) function c_hook_create2(contract, mode, package, on_error, pypath, expect, maxfb, h) &
+        bind(C, name="hook_create2")
+      import :: c_char, c_int, c_ptr, c_int64_t
+      character(kind=c_char), intent(in) :: contract(*), mode(*), package(*), on_error(*), pypath(*), expect(*)
+      integer(c_int64_t), value :: maxfb
+      type(c_ptr), intent(out) :: h
+    end function
     subroutine c_hook_destroy(h) bind(C, name="hook_destroy")
       import :: c_ptr
       type(c_ptr), value :: h
@@ -94,13 +101,23 @@ contains
     end do
   end function
 
-  !> mode: 'off' | 'shadow' | 'replace'; on_error: 'abort' | 'native'
-  subroutine hook_create(hook, contract, mode, package, on_error, python_path, ierr)
+  !> mode: 'off' | 'shadow' | 'replace'; on_error: 'auto' | 'abort' | 'native'.
+  !> expect: the site@version this host code implements (refused otherwise);
+  !> max_fallbacks: abort after this many fallbacks in replace mode (default: no limit).
+  subroutine hook_create(hook, contract, mode, package, on_error, python_path, ierr, expect, max_fallbacks)
     type(named_hook_t), intent(out) :: hook
     character(len=*), intent(in) :: contract, mode, package, on_error, python_path
     integer, intent(out) :: ierr
-    ierr = c_hook_create(cstr(contract), cstr(mode), cstr(package), cstr(on_error), &
-                         cstr(python_path), hook%h)
+    character(len=*), intent(in), optional :: expect
+    integer, intent(in), optional :: max_fallbacks
+    character(len=:), allocatable :: e
+    integer(c_int64_t) :: m
+    e = ''
+    if (present(expect)) e = expect
+    m = -1_c_int64_t
+    if (present(max_fallbacks)) m = int(max_fallbacks, c_int64_t)
+    ierr = c_hook_create2(cstr(contract), cstr(mode), cstr(package), cstr(on_error), &
+                          cstr(python_path), cstr(e), m, hook%h)
   end subroutine
 
   subroutine hook_destroy(hook)

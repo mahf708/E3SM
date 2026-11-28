@@ -138,6 +138,8 @@ private:
   std::vector<std::int64_t> shape_of(const FieldSpec& f, std::int64_t n) const;
   bool run_impl(std::int64_t n);
   std::int64_t max_fallbacks_ = -1;
+  std::string param_refusal_; ///< set_param out of the package's range: fails the next run()
+  bool pinned_ = false;       ///< package.yaml lists sha256 of its files
   bool stub_ = false; ///< stub writes nothing: outputs and masks stay 0 (host commits native)
 };
 
