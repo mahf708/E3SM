@@ -40,7 +40,7 @@ void HookNonLocalFlux::init(Config *OmegaConfig, const HorzMesh *InMesh,
                             const VertCoord *InVCoord) {
    std::string ModeStr = "off";
    std::string Package, Contract, PythonPath;
-   std::string OnError = "abort";
+   std::string OnError = "auto"; // abort in replace, native in shadow
 
    Config HooksConfig("Hooks");
    Config SiteConfig("NonLocalFlux");
@@ -101,13 +101,12 @@ void HookNonLocalFlux::init(const std::string &ModeStr,
            ? std::string(OMEGA_HOOKS_CONTRACT_DIR) + "/nonlocal_flux.yaml"
            : Contract;
    try {
-      Hook = std::make_unique<e3sm::hooks::NamedHook>(
-          ContractPath,
-          e3sm::hooks::HookOptions{ModeStr, Package, OnError, PythonPath});
       // The gather and the commit below are written for one site and one
       // version; a contract file for anything else must not get this far.
-      // (To be replaced by HookOptions::expect when the runtime has it.)
-      requireSite(Hook->contract().key());
+      e3sm::hooks::HookOptions Opts{ModeStr, Package, OnError, PythonPath};
+      Opts.expect = "omega.vmix.nonlocal_flux@1";
+      Hook = std::make_unique<e3sm::hooks::NamedHook>(ContractPath, Opts);
+      requireSite(Hook->contract().key()); // (redundant with expect; keeps the adapter's message)
    } catch (const std::exception &Ex) {
       ABORT_ERROR("HookNonLocalFlux: {}", Ex.what());
    }
