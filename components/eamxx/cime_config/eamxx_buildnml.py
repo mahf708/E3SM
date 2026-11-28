@@ -1504,23 +1504,28 @@ def archive_case_docs(caseroot):
 def check_named_hooks(case, rundir):
 ###############################################################################
     """
-    Named hooks (RFC 0001): for every active hook in scream_input*.yaml (all
+    Named hooks (RFC 0001): for every active hook in scream_input.yaml* (all
     instances), check its package against the site's contract with hookcheck
     (names, units, checksums, reference outputs). A failing package stops the
-    setup. The check re-runs only when the contract or package.yaml changes
-    (stamp in CASEROOT), not on every build or run.
+    setup. Sites are discovered from their contracts
+    (components/eamxx/src/physics/*/hooks/*.yaml: site = <process>.<hook>).
+    The check re-runs only when the contract, the checker, the python or any
+    file of the package changes (stamp in CASEROOT).
 
-    hookcheck runs with the python EAMxx embeds: the last Python3_EXECUTABLE in
-    SCREAM_CMAKE_OPTIONS (as buildlib_cmake uses it), else EAMXX_INFERENCE_PYTHON.
-    With a hook on and no python known, the setup fails.
+    hookcheck runs with the python EAMxx embeds: the case's EAMXX_INFERENCE_PYTHON.
     """
     import subprocess, hashlib, glob
     srcroot = case.get_value("SRCROOT")
     caseroot = case.get_value("CASEROOT")
-    hooks_dirs = {  # site -> (contract dir, file per version), for EAMxx's sites
-        ("p3", "warm_rain"): (os.path.join(srcroot, "components/eamxx/src/physics/p3/hooks"),
-                              {1: "warm_rain.yaml", 2: "warm_rain_v2.yaml"}),
-    }
+
+    contracts = {}   # (process, hook) -> {version: contract path}
+    for f in glob.glob(os.path.join(srcroot, "components/eamxx/src/physics/*/hooks/*.yaml")):
+        with open(f) as fd:
+            c = yaml.safe_load(fd) or {}
+        site, version = str(c.get("site", "")), c.get("version")
+        if "." in site and isinstance(version, int):
+            proc, hook = site.split(".", 1)
+            contracts.setdefault((proc, hook), {})[version] = f
 
     def walk(d):  # every (process name, hooks dict), at any nesting depth
         if isinstance(d, dict):
@@ -1530,48 +1535,54 @@ def check_named_hooks(case, rundir):
                 yield from walk(v)
 
     active = []
-    for f in sorted(glob.glob(os.path.join(rundir, "data", "scream_input*.yaml"))):
+    for f in sorted(glob.glob(os.path.join(rundir, "data", "scream_input.yaml*"))):
         with open(f) as fd:
             cfg = yaml.safe_load(fd) or {}
         for proc, hooks in walk(cfg):
-            for site, h in hooks.items():
-                expect(isinstance(h, dict), "Named hook {}.{}: expected a mapping".format(proc, site))
+            for hook, h in hooks.items():
+                site = proc + "." + hook
+                expect(isinstance(h, dict), "Named hook {}: expected a mapping".format(site))
                 mode = h.get("mode", "off")
                 mode = "off" if mode is False else str(mode)     # YAML 1.1 reads a bare off as false
                 expect(mode in ("off", "shadow", "replace"),
-                       "Named hook {}.{}: mode must be off, shadow or replace, not '{}'".format(proc, site, mode))
+                       "Named hook {}: mode must be off, shadow or replace, not '{}'".format(site, mode))
                 if mode == "off":
                     continue
-                key = (proc, site)
-                expect(key in hooks_dirs, "Named hook {}.{} is on, but EAMxx knows no contract for it".format(proc, site))
-                d, files = hooks_dirs[key]
                 version = int(h.get("version", 1))
-                expect(version in files, "Named hook {}.{}: no contract version {}".format(proc, site, version))
-                package = str(h.get("package", ""))
+                expect(version in contracts.get((proc, hook), {}),
+                       "Named hook {} is on, but no contract {}@{} exists".format(site, site, version))
+                package = str(h.get("package", "") or "")
                 if package and not os.path.isabs(package):
                     package = os.path.join(rundir, package)        # the model resolves it from RUNDIR
-                active.append((proc + "." + site, os.path.join(d, files[version]), package))
+                expect(package and os.path.isfile(os.path.join(package, "package.yaml")),
+                       "Named hook {} is on, but its package '{}' has no package.yaml".format(site, package))
+                active.append((site, mode, contracts[(proc, hook)][version], package))
     if not active:
         return
 
-    opts = (case.get_value("SCREAM_CMAKE_OPTIONS") or "").split()
-    idx = [i for i, o in enumerate(opts) if o == "Python3_EXECUTABLE" and i + 1 < len(opts)]
-    py = opts[idx[-1] + 1] if idx else os.environ.get("EAMXX_INFERENCE_PYTHON", "")
-    expect(py, "Named hooks are on but no python is known (Python3_EXECUTABLE in SCREAM_CMAKE_OPTIONS, "
-               "or EAMXX_INFERENCE_PYTHON): cannot check the packages")
+    py = case.get_value("EAMXX_INFERENCE_PYTHON")
+    expect(py, "Named hooks are on but EAMXX_INFERENCE_PYTHON is empty: set it to the python EAMxx should "
+               "embed (./xmlchange EAMXX_INFERENCE_PYTHON=...)")
     hookcheck = os.path.join(srcroot, "components/emulators/hooks/tools/hookcheck.py")
-    for site, contract, package in sorted(set(active)):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")   # never write __pycache__ into package dirs
+    for site, mode, contract, package in sorted(set(active)):
         h = hashlib.sha256()
-        for f in (contract, os.path.join(package, "package.yaml"), hookcheck):
+        h.update("{}|{}|{}".format(py, os.path.realpath(package), mode).encode())
+        files = [contract, hookcheck] + sorted(
+            os.path.join(r, n) for r, ds, ns in os.walk(package) for n in ns if "__pycache__" not in r)
+        for f in files:
+            h.update(f.encode())
             with open(f, "rb") as fd:
                 h.update(fd.read())
-        h.update(py.encode())
         stamp = os.path.join(caseroot, ".hookcheck.{}.{}".format(site, h.hexdigest()[:16]))
         if os.path.exists(stamp):
             continue
-        r = subprocess.run([py, hookcheck, contract, package], capture_output=True, text=True)
+        r = subprocess.run([py, hookcheck, contract, package], capture_output=True, text=True, env=env)
         expect(r.returncode == 0, "hookcheck failed for named hook {} (package {}):\n{}\n{}"
                .format(site, package, r.stdout, r.stderr))
+        if mode == "replace" and "batch_invariant: True" not in r.stdout and "bit-identical under" not in r.stdout:
+            logger.warning("Named hook {} in replace mode with a package that is not batch-invariant: "
+                           "answers depend on the processor layout (RFC 0001 Q10)".format(site))
         with open(stamp, "w") as fd:
             fd.write(r.stdout)
         logger.info("hookcheck passed for named hook {} (package {})".format(site, package))

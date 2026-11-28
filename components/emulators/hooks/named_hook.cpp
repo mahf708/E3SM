@@ -180,7 +180,19 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
 
   // 3. Checksums of every listed file; the package's identity is the hash of
   //    package.yaml, which contains them.
-  pinned_ = p["sha256"] && p["sha256"].size() > 0;
+  // Pinned = the files that compute (the model, and the python module if it is
+  // in the package) are among the checksummed files.
+  {
+    std::vector<std::string> must;
+    if (p["model"]) must.push_back(p["model"].as<std::string>());
+    if (p["options"] && p["options"]["python_module"]) {
+      const auto mod = p["options"]["python_module"].as<std::string>() + ".py";
+      if (fs::exists(fs::path(package_dir_) / mod)) must.push_back(mod);
+    }
+    pinned_ = p["sha256"] && p["sha256"].size() > 0;
+    for (const auto& f : must)
+      if (!p["sha256"] || !p["sha256"][f]) pinned_ = false;
+  }
   if (p["sha256"]) {
     for (const auto& kv : p["sha256"]) {
       const auto file = kv.first.as<std::string>();
@@ -194,7 +206,7 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
   // Replace mode commits the package's results to prognostics: it must be
   // identifiable. (shadow, and the stub backend, may run unpinned packages.)
   if (mode_ == Mode::Replace && !pinned_ && p["backend"] && p["backend"].as<std::string>() != "stub")
-    throw HookError(site + ": replace mode needs a pinned package (package.yaml lists no sha256)");
+    throw HookError(site + ": replace mode needs a pinned package (the model and module files must be in sha256)");
 
   // 4. Backend.
   inf::InferenceConfig cfg;
@@ -240,7 +252,7 @@ std::string NamedHook::provenance() const {
   std::ostringstream s;
   s << contract_.key() << " mode=" << to_string(mode_);
   if (active()) s << " package=" << package_dir_ << " sha256=" << package_sha_
-                  << (pinned_ ? "" : " (files NOT pinned: package.yaml lists no sha256)")
+                  << (pinned_ ? "" : " (NOT pinned: model/module files missing from sha256)")
                   << " backend=" << backend_->name();
   return s.str();
 }

@@ -1,0 +1,5 @@
+# For the HOOKSHADOW test: p3.warm_rain in shadow mode with the SDM package, and an output
+# stream of state fields only (both of HOOKSHADOW's runs write it); the test turns the hook
+# off in its first run and compares.
+. "$CIMEROOT/../components/eamxx/cime_config/testdefs/testmods_dirs/eamxx/p3_hook_common/p3_hook.sh"
+p3_hook shadow "$(cd $CIMEROOT/../components/eamxx/src/physics/p3/warm_rain_emulator && pwd)" 1.0 state_only

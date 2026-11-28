@@ -34,6 +34,17 @@
     <desc>Vertical grid, selects vertical coordinate and matching initial condition files.</desc>
   </entry>
 
+  <entry id="EAMXX_INFERENCE_PYTHON">
+    <type>char</type>
+    <valid_values></valid_values>
+    <default_value></default_value>
+    <group>build_component_scream</group>
+    <file>env_build.xml</file>
+    <desc>Python (with numpy; torch for torch packages) that EAMxx embeds for named hooks (RFC 0001).
+      Non-empty: EAMxx is built with EAMXX_ENABLE_INFERENCE and this Python3_EXECUTABLE, and case.setup
+      checks every active hook's package with it. Empty: no named hooks can be used.</desc>
+  </entry>
+
   <entry id="SCREAM_CMAKE_OPTIONS">
     <type>char</type>
     <valid_values></valid_values>

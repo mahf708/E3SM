@@ -54,6 +54,12 @@ def buildlib(bldroot, installpath, case):
         # cmake_args_dict["SCREAM_FPE"] = "True"
         # cmake_args_dict["SCREAM_PACK_SIZE"] = "1"
 
+    # Named hooks: the case owns the python EAMxx embeds (EAMXX_INFERENCE_PYTHON)
+    py = case.get_value("EAMXX_INFERENCE_PYTHON")
+    if py:
+        cmake_args_dict["EAMXX_ENABLE_INFERENCE"] = "ON"
+        cmake_args_dict["Python3_EXECUTABLE"] = py
+
     cmake_args = ""
     for k,v in cmake_args_dict.items():
         cmake_args += f" -D{k}={v}"
