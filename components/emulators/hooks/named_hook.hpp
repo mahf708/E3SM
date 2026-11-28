@@ -118,6 +118,7 @@ private:
   std::map<std::string, double> params_;
   HookStats stats_;
   std::int64_t n_ = 0;
+  bool stub_ = false; ///< stub writes nothing: outputs and masks stay 0 (host commits native)
 };
 
 } // namespace e3sm::hooks

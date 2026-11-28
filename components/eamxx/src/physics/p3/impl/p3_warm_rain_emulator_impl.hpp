@@ -54,8 +54,10 @@ void Functions<S,D>
     // must not remove more than there is, with what autoconversion adds.
     // nr_conservation counts nc2nr_autoconv_tend, not ncautr, as that source,
     // so its own check is not enough.
+    // (nr_conservation counts nc2nr_autoconv_tend and the update adds ncautr:
+    // take the smaller of the two, so neither check can be fooled)
     nr_selfcollect_tend.set(use_rain, min(max(emu_nr_selfcollect_tend, 0),
-                                          max(nr, 0) * inv_dt + ncautr));
+                                          max(nr, 0) * inv_dt + min(ncautr, nc2nr_autoconv_tend)));
   }
 }
 

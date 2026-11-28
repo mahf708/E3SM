@@ -12,19 +12,26 @@ using e3sm::hooks::HookOptions;
 using e3sm::hooks::NamedHook;
 
 namespace {
-thread_local std::string g_err;
-template <class F> int guard(F&& f) {
+thread_local char g_err[1024] = "";
+void set_err(const char* m) noexcept {
+  std::strncpy(g_err, m, sizeof(g_err) - 1);
+  g_err[sizeof(g_err) - 1] = '\0';
+}
+template <class F> int guard(F&& f) noexcept {
   try {
     f();
     return 0;
   } catch (const std::exception& e) {
-    g_err = e.what();
+    set_err(e.what());
   } catch (...) {
-    g_err = "unknown error";
+    set_err("unknown error");
   }
   return 1;
 }
-NamedHook* H(void* h) { return static_cast<NamedHook*>(h); }
+NamedHook* H(void* h) {
+  if (!h) throw e3sm::hooks::HookError("null hook handle (hook_create failed?)");
+  return static_cast<NamedHook*>(h);
+}
 } // namespace
 
 extern "C" {
@@ -70,15 +77,17 @@ int hook_get_output(void* h, const char* name, double* y, std::int64_t n) {
 
 // Copies the provenance string (truncated) into buf of length len.
 void hook_provenance(void* h, char* buf, int len) {
-  const auto s = H(h)->provenance();
-  const int n = std::min<int>(len - 1, static_cast<int>(s.size()));
-  std::memcpy(buf, s.data(), n);
-  buf[n] = '\0';
+  buf[0] = '\0';
+  guard([&] {
+    const auto s = H(h)->provenance();
+    const int n = std::min<int>(len - 1, static_cast<int>(s.size()));
+    std::memcpy(buf, s.data(), n);
+    buf[n] = '\0';
+  });
 }
 
 void hook_last_error(char* buf, int len) {
-  const int n = std::min<int>(len - 1, static_cast<int>(g_err.size()));
-  std::memcpy(buf, g_err.data(), n);
-  buf[n] = '\0';
+  std::strncpy(buf, g_err, len - 1);
+  buf[len - 1] = '\0';
 }
 }

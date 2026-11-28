@@ -23,14 +23,15 @@ inputs:                         # cell averages, dry mixing ratios
 params:
   dt:  {units: s}               # P3 step; packages trained on another period must check it
 
-outputs:                        # cell averages, P3's signs
-  qc2qr_autoconv_tend: {units: kg kg-1 s-1}   # >= 0, sink of qc, source of qr
-  qc2qr_accret_tend:   {units: kg kg-1 s-1}   # >= 0
-  ncautr:              {units: kg-1 s-1}      # >= 0, source of nr by autoconversion
-  nc2nr_autoconv_tend: {units: kg-1 s-1}      # >= 0, sink of nc by autoconversion
-  nc_accret_tend:      {units: kg-1 s-1}      # >= 0
-  nc_selfcollect_tend: {units: kg-1 s-1}      # <= 0 (added to nc)
-  nr_selfcollect_tend: {units: kg-1 s-1}      # >= 0 (subtracted from nr)
+outputs:                        # cell averages, P3's signs; bounds are checked before commit
+  # (signs, plus magnitudes far beyond physical, which also keep single-precision hosts finite)
+  qc2qr_autoconv_tend: {units: kg kg-1 s-1, min: 0.0, max: 1.0e-1}    # sink of qc, source of qr
+  qc2qr_accret_tend:   {units: kg kg-1 s-1, min: 0.0, max: 1.0e-1}
+  ncautr:              {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}   # source of nr by autoconversion
+  nc2nr_autoconv_tend: {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}   # sink of nc by autoconversion
+  nc_accret_tend:      {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}
+  nc_selfcollect_tend: {units: kg-1 s-1,    min: -1.0e+12, max: 0.0}  # added to nc
+  nr_selfcollect_tend: {units: kg-1 s-1,    min: 0.0, max: 1.0e+12}   # subtracted from nr
 
 masks:
   use_cloud: {doc: 1 where P3 commits the six cloud-side rates}
@@ -38,9 +39,11 @@ masks:
 
 host:                           # what P3 promises (reviewed, not machine-checked)
   where_mask_false: P3's own rate; autoconversion times autoconv_fallback_scale
+  on_fallback: P3's own rates everywhere, unscaled (a rejected batch is not merged)
+  precip_off: with do_precip_off, autoconversion stays 0 whatever the hook says
   limiters: >
-    Sources clipped at 0; droplet self-collection limited to -nc/dt; rain
-    self-collection limited to nr/dt + ncautr; then P3's usual conservation
+    Droplet self-collection limited to -nc/dt; rain self-collection limited
+    to nr/dt + min(ncautr, nc2nr_autoconv_tend); then P3's usual conservation
     checks (cloud_water_conservation, nc_conservation, rain_water_conservation,
     nr_conservation) in every mode.
   conserves: [qc + qr]

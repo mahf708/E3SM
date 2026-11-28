@@ -25,10 +25,13 @@ class Synthetic:
 
     def infer(self, inputs, outputs):
         nowhere = self.kind == 'nowhere'
+        # nowhere: large rates (within the contract's bounds) that would empty
+        # the cloud in one step if they were used
         for name in RATES:
-            outputs[name][...] = 1.0e3 if nowhere else 0.0
+            big = 1.0e-2 if name.startswith('qc2qr') else 1.0e6
+            outputs[name][...] = big if nowhere else 0.0
         if nowhere:
-            outputs['nc_selfcollect_tend'][...] = -1.0e3
+            outputs['nc_selfcollect_tend'][...] = -1.0e6
         if self.kind in ('drain', 'nan'):
             outputs['qc2qr_autoconv_tend'][...] = np.maximum(inputs['qc'], 0.0) / 50.0
         if self.kind == 'nan':

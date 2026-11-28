@@ -98,6 +98,35 @@ TEST_CASE("python package: NaN aborts or falls back, never silently", "[hooks][p
   }
 }
 
+TEST_CASE("python package: an unwritten output is caught", "[hooks][python]") {
+  NamedHook h(kContract, opts("replace", "forget_pkg", "abort"));
+  fill(h, {1.0, 2.0});
+  REQUIRE_THROWS_WITH(h.run(2), Catch::Contains("z is not finite"));
+}
+
+TEST_CASE("python package: an exception honours on_error", "[hooks][python]") {
+  {
+    NamedHook h(kContract, opts("replace", "toy_pkg", "abort"));
+    fill(h, {1.0, -999.0});
+    REQUIRE_THROWS_WITH(h.run(2), Catch::Contains("backend raised"));
+  }
+  {
+    NamedHook h(kContract, opts("replace", "toy_pkg", "native"));
+    fill(h, {1.0, -999.0});
+    REQUIRE_FALSE(h.run(2));
+    REQUIRE(h.output("y")[0] == 0.0);
+    REQUIRE(h.stats().fallbacks == 1);
+  }
+}
+
+TEST_CASE("a failed run leaves no stale output span", "[hooks][python]") {
+  NamedHook h(kContract, opts("shadow", "toy_pkg"));
+  fill(h, {1.0, 2.0, 3.0, 4.0});
+  REQUIRE(h.run(4));
+  REQUIRE_THROWS_AS(h.run(100), HookError); // inputs have 4 points
+  REQUIRE(h.output("y").size() == 0);
+}
+
 TEST_CASE("python package: output range is checked", "[hooks][python]") {
   NamedHook h(kContract, opts("replace", "toy_pkg", "abort"));
   fill(h, {1.0e6});            // y = 2e6 > max

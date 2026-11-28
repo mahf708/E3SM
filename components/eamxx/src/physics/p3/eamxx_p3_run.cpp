@@ -64,7 +64,13 @@ void P3Microphysics::run_impl (const double dt)
   }
 
   start_timer("EAMxx::P3::p3_main");
-  P3F::p3_main(runtime_options, prog_state, diag_inputs, diag_outputs, infrastructure,
+  // A rejected hook batch (on_error: native) is not merged: P3 is native this step
+  auto p3_options = runtime_options;
+  if (not m_warm_rain_usable) {
+    p3_options.use_warm_rain_emulator = false;
+    p3_options.warm_rain_emulator_replaces_p3 = false;
+  }
+  P3F::p3_main(p3_options, prog_state, diag_inputs, diag_outputs, infrastructure,
                history_only, lookup_tables,
 #ifdef SCREAM_P3_SMALL_KERNELS
                temporaries,

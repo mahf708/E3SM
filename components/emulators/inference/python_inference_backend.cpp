@@ -221,6 +221,9 @@ PythonBackend::PythonBackend(const InferenceConfig& config)
   if (Py_IsInitialized() == 0) {
     // 0: leave signal handling to the host model
     Py_InitializeEx(0);
+    // The initializing thread holds the GIL; release it, or a GilGuard on any
+    // other (e.g. OpenMP) thread would block forever.
+    PyEval_SaveThread();
   }
   GilGuard gil;
   FpeGuard no_fpe;

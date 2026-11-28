@@ -88,17 +88,15 @@ module micro_p3
   public  :: p3_init,p3_main,p3_warm_rain_hook_init
 
   ! Named hook p3.warm_rain (RFC 0001), the same contract as EAMxx's:
-  ! mode 0 off, 1 shadow (hook rates in warm_rain_hook_out only), 2 replace.
+  ! mode 0 off, 1 shadow (hook rates in p3_main's optional hook_out only), 2 replace.
   ! The order of the 9 outputs is the contract's: 7 rates, then use_cloud, use_rain.
-  integer, parameter :: n_warm_rain_hook_out = 9
+  integer, parameter, public :: n_warm_rain_hook_out = 9
   character(len=20), parameter :: warm_rain_hook_names(n_warm_rain_hook_out) = [character(len=20) :: &
        'qc2qr_autoconv_tend', 'qc2qr_accret_tend', 'ncautr', 'nc2nr_autoconv_tend', 'nc_accret_tend', &
        'nc_selfcollect_tend', 'nr_selfcollect_tend', 'use_cloud', 'use_rain']
   integer,     public, protected :: warm_rain_hook_mode = 0
   real(rtype), public, protected :: warm_rain_autoconv_fallback_scale = 1._rtype
   logical,     public, protected :: warm_rain_cloud_self_collection = .true.
-  ! raw hook outputs of the last call (its:ite,kts:kte,9), for history (shadow and replace)
-  real(rtype), public, allocatable :: warm_rain_hook_out(:,:,:)
 #ifdef P3_NAMED_HOOKS
   type(named_hook_t) :: warm_rain_hook
 #endif
@@ -240,7 +238,7 @@ end function bfb_expm1
   end subroutine hook_fail
 
   !==========================================================================================!
-  subroutine warm_rain_hook_run(its, ite, kts, kte, dt, qc, nc, qr, nr, rho, emu)
+  subroutine warm_rain_hook_run(its, ite, kts, kte, dt, qc, nc, qr, nr, rho, emu, usable)
     ! Gathers the state P3 computes its warm-rain rates from (after part1) into
     ! flat arrays (level fastest), runs the hook once for all columns, scatters.
     use scream_abortutils, only : endscreamrun
@@ -248,6 +246,7 @@ end function bfb_expm1
     real(rtype), intent(in)  :: dt
     real(rtype), intent(in),  dimension(its:ite,kts:kte) :: qc, nc, qr, nr, rho
     real(rtype), intent(out), dimension(its:ite,kts:kte,n_warm_rain_hook_out) :: emu
+    logical,     intent(out) :: usable   ! .false.: outputs rejected (on_error native), merge nothing
 #ifdef P3_NAMED_HOOKS
     real(c_double), allocatable :: buf(:)
     integer :: ierr, n, i, k, nk, m
@@ -256,11 +255,15 @@ end function bfb_expm1
     nk = kte - kts + 1
     n  = (ite - its + 1) * nk
     allocate(buf(n))
+    ! One hook (one set of buffers) per task: EAM runs physics chunks on OpenMP
+    ! threads, so calls are serialized here. (RFC 0001 §6: the host serializes.)
+    !$omp critical (p3_warm_rain_hook)
     call put('qc', qc); call put('nc', nc); call put('qr', qr); call put('nr', nr); call put('rho', rho)
     call hook_set_param(warm_rain_hook, 'dt', real(dt, c_double), ierr)
     call hook_run(warm_rain_hook, n, ok, ierr)
     if (ierr /= 0) call hook_fail(trim(hook_error_message()))
     if (.not. ok .and. masterproc) write(iulog,*) 'P3 warm-rain hook output rejected; P3 rates used this step'
+    usable = ok
     do m = 1, n_warm_rain_hook_out
        call hook_get_output(warm_rain_hook, trim(warm_rain_hook_names(m)), buf, ierr)
        if (ierr /= 0) call hook_fail(trim(hook_error_message()))
@@ -270,6 +273,7 @@ end function bfb_expm1
           end do
        end do
     end do
+    !$omp end critical (p3_warm_rain_hook)
   contains
     subroutine put(name, x)
       character(len=*), intent(in) :: name
@@ -284,17 +288,19 @@ end function bfb_expm1
     end subroutine put
 #else
     emu = 0._rtype
+    usable = .false.
     call endscreamrun('p3.warm_rain hook: needs P3_NAMED_HOOKS')
 #endif
   end subroutine warm_rain_hook_run
 
   !==========================================================================================!
-  subroutine warm_rain_hook_merge(nc, nr, inv_dt, emu, qc2qr_autoconv_tend, nc2nr_autoconv_tend, &
+  subroutine warm_rain_hook_merge(nc, nr, inv_dt, do_precip_off, emu, qc2qr_autoconv_tend, nc2nr_autoconv_tend, &
        ncautr, nc_selfcollect_tend, qc2qr_accret_tend, nc_accret_tend, nr_selfcollect_tend)
     ! Same rules as EAMxx's warm_rain_emulator_merge (the contract's host section):
     ! hook rates where its masks are 1, clipped so that P3's conservation checks
     ! that follow hold; elsewhere P3's, with autoconversion times the fallback scale.
     real(rtype), intent(in)    :: nc, nr, inv_dt, emu(n_warm_rain_hook_out)
+    logical(btype), intent(in) :: do_precip_off
     real(rtype), intent(inout) :: qc2qr_autoconv_tend, nc2nr_autoconv_tend, ncautr, nc_selfcollect_tend, &
                                   qc2qr_accret_tend, nc_accret_tend, nr_selfcollect_tend
     real(rtype) :: nc_sc
@@ -312,8 +318,16 @@ end function bfb_expm1
        nc2nr_autoconv_tend = nc2nr_autoconv_tend * warm_rain_autoconv_fallback_scale
        ncautr              = ncautr * warm_rain_autoconv_fallback_scale
     end if
+    ! precipitation off: no autoconversion, whatever the hook says (as native P3)
+    if (do_precip_off) then
+       qc2qr_autoconv_tend = 0._rtype
+       nc2nr_autoconv_tend = 0._rtype
+       ncautr              = 0._rtype
+    end if
+    ! nr_conservation counts nc2nr_autoconv_tend, the update adds ncautr: use the smaller
     if (emu(9) > 0.5_rtype) then
-       nr_selfcollect_tend = min(max(emu(7), 0._rtype), max(nr, 0._rtype) * inv_dt + ncautr)
+       nr_selfcollect_tend = min(max(emu(7), 0._rtype), &
+            max(nr, 0._rtype) * inv_dt + min(ncautr, nc2nr_autoconv_tend))
     end if
   end subroutine warm_rain_hook_merge
 
@@ -1046,7 +1060,7 @@ end function bfb_expm1
 
       ! Named hook p3.warm_rain, replace mode: merge its cell-average rates
       if (present(emu)) then
-         call warm_rain_hook_merge(nc(k), nr(k), inv_dt, emu(k,:), qc2qr_autoconv_tend, &
+         call warm_rain_hook_merge(nc(k), nr(k), inv_dt, do_precip_off, emu(k,:), qc2qr_autoconv_tend, &
               nc2nr_autoconv_tend, ncautr, nc_selfcollect_tend, qc2qr_accret_tend,      &
               nc_accret_tend, nr_selfcollect_tend)
       end if
@@ -1405,7 +1419,7 @@ end function bfb_expm1
        p3_wbf_coeff,p3_mincdnc,p3_max_mean_rain_size,p3_embryonic_rain_size,                                                                                             &
        dpres,exner,qv2qi_depos_tend,precip_total_tend,nevapr,qr_evap_tend,precip_liq_flux,precip_ice_flux,rflx,sflx,cflx,cld_frac_r,cld_frac_l,cld_frac_i,               &
        p3_tend_out,mu_c,lamc,liq_ice_exchange,vap_liq_exchange,                                                                                                          &
-       vap_ice_exchange,qv_prev,t_prev,col_location,do_precip_off,nccnst,diag_equiv_reflectivity,diag_ze_rain,diag_ze_ice                                                                     &
+       vap_ice_exchange,qv_prev,t_prev,col_location,do_precip_off,nccnst,diag_equiv_reflectivity,diag_ze_rain,diag_ze_ice,hook_out                                                            &
 #ifdef SCREAM_CONFIG_IS_CMAKE
        ,elapsed_s &
 #endif
@@ -1554,7 +1568,10 @@ end function bfb_expm1
 
     logical(btype) :: is_nucleat_possible, is_hydromet_present
     ! named hook p3.warm_rain: part1 runs for all columns first, then the hook
+    real(rtype), intent(out), optional :: hook_out(its:ite,kts:kte,n_warm_rain_hook_out) ! raw hook outputs (history)
     logical(btype), allocatable :: col_nucleat_possible(:), col_hydromet_present(:)
+    real(rtype), allocatable :: emu(:,:,:)   ! this call's hook outputs (no module state: chunks run on threads)
+    logical :: hook_merge                    ! replace mode and outputs accepted
 
     !--These will be added as namelist parameters in the future
     logical(btype), parameter :: debug_ON     = .true.  !.true. to switch on debugging checks/traps throughout code  TODO: Turn this back off as default once the tlay error is found.
@@ -1654,8 +1671,7 @@ end function bfb_expm1
     ! With the hook off, none of this runs and P3 is unchanged.
     if (warm_rain_hook_mode /= 0) then
        allocate(col_nucleat_possible(its:ite), col_hydromet_present(its:ite))
-       if (allocated(warm_rain_hook_out)) deallocate(warm_rain_hook_out)
-       allocate(warm_rain_hook_out(its:ite,kts:kte,n_warm_rain_hook_out))
+       allocate(emu(its:ite,kts:kte,n_warm_rain_hook_out))
        do i = its,ite
           call p3_main_part1(kts, kte, kbot, ktop, kdir, do_predict_nc, do_prescribed_CCN, dt, &
                pres(i,:), dpres(i,:), dz(i,:), nc_nuceat_tend(i,:), nccn_prescribed(i,:), exner(i,:), inv_exner(i,:), &
@@ -1666,7 +1682,12 @@ end function bfb_expm1
                qi_incld(i,:), qm_incld(i,:), nc_incld(i,:), nr_incld(i,:), &
                ni_incld(i,:), bm_incld(i,:), col_nucleat_possible(i), col_hydromet_present(i), nccnst)
        end do
-       call warm_rain_hook_run(its, ite, kts, kte, dt, qc, nc, qr, nr, rho, warm_rain_hook_out)
+       call warm_rain_hook_run(its, ite, kts, kte, dt, qc, nc, qr, nr, rho, emu, hook_merge)
+       hook_merge = hook_merge .and. warm_rain_hook_mode == 2
+       if (present(hook_out)) hook_out = emu
+    else
+       hook_merge = .false.
+       if (present(hook_out)) hook_out = 0._rtype
     end if
 
     !-----------------------------------------------------------------------------------!
@@ -1704,7 +1725,7 @@ end function bfb_expm1
        !jump to end of i-loop if is_nucleat_possible=.false.  (i.e. skip everything)
        if (.not. (is_nucleat_possible .or. is_hydromet_present)) goto 333
 
-      if (warm_rain_hook_mode == 2) then   ! replace: part2 merges the hook's rates
+      if (hook_merge) then   ! replace, outputs accepted: part2 merges the hook's rates
        call p3_main_part2(kts, kte, kbot, ktop, kdir, do_predict_nc, do_prescribed_CCN, dt, inv_dt, &
             p3_autocon_coeff,p3_accret_coeff,p3_qc_autocon_expon,p3_nc_autocon_expon,p3_qc_accret_expon, &
             p3_wbf_coeff,p3_embryonic_rain_size, p3_max_mean_rain_size, &
@@ -1720,7 +1741,7 @@ end function bfb_expm1
             cdistr(i,:), mu_r(i,:), lamr(i,:), logn0r(i,:), qv2qi_depos_tend(i,:), precip_total_tend(i,:), &
             nevapr(i,:), qr_evap_tend(i,:), vap_liq_exchange(i,:), vap_ice_exchange(i,:), &
             liq_ice_exchange(i,:), pratot(i,:), prctot(i,:), frzimm(i,:), frzcnt(i,:), frzdep(i,:), p3_tend_out(i,:,:), is_hydromet_present, &
-	    do_precip_off, nccnst, warm_rain_hook_out(i,:,:))
+	    do_precip_off, nccnst, emu(i,:,:))
       else
        call p3_main_part2(kts, kte, kbot, ktop, kdir, do_predict_nc, do_prescribed_CCN, dt, inv_dt, &
             p3_autocon_coeff,p3_accret_coeff,p3_qc_autocon_expon,p3_nc_autocon_expon,p3_qc_accret_expon, &

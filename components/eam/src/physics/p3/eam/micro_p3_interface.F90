@@ -991,7 +991,7 @@ end subroutine micro_p3_readnl
     use time_manager,   only: get_nstep
     use cam_history,    only: outfld
     use time_manager,   only: get_nstep
-    use micro_p3,       only: p3_main, warm_rain_hook_mode, warm_rain_hook_out
+    use micro_p3,       only: p3_main, warm_rain_hook_mode, n_warm_rain_hook_out
     use micro_p3_utils, only: avg_diameter, &
                               rho_h2o, &
                               rho_h2os, &
@@ -1004,6 +1004,7 @@ end subroutine micro_p3_readnl
     type(physics_ptend),         intent(out)   :: ptend
     real(rtype),                 intent(in)    :: dtime
     real(rtype) :: hook_tmp(pcols,pver)   ! p3.warm_rain hook outputs for history
+    real(rtype) :: hook_out(pcols,pver,n_warm_rain_hook_out)
     type(physics_buffer_desc),   pointer       :: pbuf(:)
     logical :: lq(pcnst)   !list of what constituents to update
 
@@ -1396,7 +1397,8 @@ end subroutine micro_p3_readnl
          precip_off,                       & ! IN Option to turn precip (liquid) off
          micro_nccons,                     & ! IN Option for constant droplet concentration
          diag_equiv_reflectivity(its:ite,kts:kte), & !OUT equivalent reflectivity (rain + ice) [dBz]
-         diag_ze_rain(its:ite,kts:kte),diag_ze_ice(its:ite,kts:kte)) !OUT equivalent reflectivity for rain and ice [dBz]
+         diag_ze_rain(its:ite,kts:kte),diag_ze_ice(its:ite,kts:kte), & !OUT equivalent reflectivity for rain and ice [dBz]
+         hook_out(its:ite,kts:kte,:))       ! OUT raw p3.warm_rain hook outputs (zero when off)
          
 
     p3_main_outputs(:,:,:) = -999._rtype
@@ -1465,11 +1467,11 @@ end subroutine micro_p3_readnl
 
     if (warm_rain_hook_mode /= 0) then
        hook_tmp = 0._rtype
-       hook_tmp(its:ite,kts:kte) = warm_rain_hook_out(:,:,1)
+       hook_tmp(its:ite,kts:kte) = hook_out(its:ite,kts:kte,1)
        call outfld('P3HOOK_qc2qr_autoconv', hook_tmp, pcols, state%lchnk)
-       hook_tmp(its:ite,kts:kte) = warm_rain_hook_out(:,:,2)
+       hook_tmp(its:ite,kts:kte) = hook_out(its:ite,kts:kte,2)
        call outfld('P3HOOK_qc2qr_accret',   hook_tmp, pcols, state%lchnk)
-       hook_tmp(its:ite,kts:kte) = warm_rain_hook_out(:,:,8)
+       hook_tmp(its:ite,kts:kte) = hook_out(its:ite,kts:kte,8)
        call outfld('P3HOOK_use_cloud',      hook_tmp, pcols, state%lchnk)
     end if
     call t_startf('micro_p3_tend_finish')

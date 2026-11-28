@@ -478,6 +478,9 @@ protected:
   P3F::P3WarmRainRates<view_2d> m_emulated_warm_rain;
   struct WarmRainEmulator;
   std::shared_ptr<WarmRainEmulator> m_warm_rain_emulator;
+  // False when this step's hook outputs were rejected (on_error: native): P3 then
+  // merges nothing, so its rates are exactly native (no fallback scaling)
+  bool m_warm_rain_usable = true;
   P3F::P3Infrastructure    infrastructure;
   P3F::P3Runtime           runtime_options;
   p3_preamble              p3_preproc;

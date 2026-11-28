@@ -23,12 +23,14 @@ if(EMULATOR_ENABLE_TESTS)
     HOOKS_SITE_PACKAGES="${EMULATOR_PYTHON_SITE_PACKAGES}")
   add_test(NAME named_hook_tests COMMAND test_named_hook)
 
+  if(EMULATOR_ENABLE_PYTHON AND NOT EMULATOR_NUMPY_MISSING)
   add_executable(test_hook_fortran tests/test_hook_fortran.F90)
   set_source_files_properties(tests/test_hook_fortran.F90 PROPERTIES
     COMPILE_DEFINITIONS "HOOKS_FIXTURE_DIR=\"${_fix}\";HOOKS_SITE_PACKAGES=\"${EMULATOR_PYTHON_SITE_PACKAGES}\"")
   target_link_libraries(test_hook_fortran PRIVATE emulator_hooks)
   set_target_properties(test_hook_fortran PROPERTIES LINKER_LANGUAGE Fortran)
   add_test(NAME named_hook_fortran_tests COMMAND test_hook_fortran)
+  endif()
 
   if(EMULATOR_ENABLE_PYTHON AND NOT EMULATOR_NUMPY_MISSING)
     target_compile_definitions(test_named_hook PRIVATE HOOKS_HAVE_PYTHON)

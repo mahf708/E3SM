@@ -239,8 +239,9 @@ void P3Microphysics::run_warm_rain_emulator ()
     EKAT_ERROR_MSG ("[P3Microphysics] Error! p3.warm_rain hook (rank " + std::to_string(get_comm().rank()) +
                     "): " + std::string(e.what()) + "\n");
   }
+  m_warm_rain_usable = usable;
   if (not usable) {
-    // on_error: native. The masks are 0, so P3 commits its own rates; never silent.
+    // on_error: native. Nothing is merged this step, so P3 commits its own rates; never silent.
     m_atm_logger->warn("[P3Microphysics] p3.warm_rain hook output rejected; P3's rates used this step (fallbacks so far: " +
                        std::to_string(emu.hook.stats().fallbacks) + ")");
   }

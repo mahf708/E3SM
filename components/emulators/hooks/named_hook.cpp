@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <sstream>
 
 namespace e3sm::hooks {
@@ -165,6 +166,7 @@ NamedHook::NamedHook(const std::string& contract_path, const HookOptions& opts)
                           : backend == "libtorch" ? inf::BackendType::LIBTORCH
                           : backend == "stub"     ? inf::BackendType::STUB
                                                   : throw HookError(site + ": unknown backend " + backend);
+  stub_ = type == inf::BackendType::STUB;
   backend_ = inf::create_backend(type, cfg);
 }
 
@@ -199,7 +201,7 @@ std::span<const double> NamedHook::output(const std::string& name) const {
 
 bool NamedHook::run(std::int64_t n) {
   if (!active()) throw HookError(contract_.site + ": run() on an inactive hook");
-  n_ = n;
+  n_ = 0; // outputs are unavailable until this call has checked its inputs
   inf::TensorMap in, out;
   const std::vector<std::int64_t> dims{n};
   for (const auto& f : contract_.inputs) {
@@ -219,23 +221,32 @@ bool NamedHook::run(std::int64_t n) {
   }
   auto outs = contract_.outputs;
   for (const auto& m : contract_.masks) outs.push_back({m, "1", 0.0, 1.0});
+  // Outputs start as NaN, so an output the package forgets to write fails the
+  // finite check instead of silently committing zeros (stub: zeros, by design).
   for (const auto& f : outs) {
     auto& v = out_[f.name];
-    v.assign(static_cast<std::size_t>(n), 0.0);
+    v.assign(static_cast<std::size_t>(n), stub_ ? 0.0 : std::numeric_limits<double>::quiet_NaN());
     out.wrap(f.name, e3sm::emulator::FieldView(std::span<double>(v)), dims);
   }
+  n_ = n;
 
   ++stats_.calls;
   stats_.points += n;
   if (n == 0) return true; // empty batches are legal
 
   const auto t0 = std::chrono::steady_clock::now();
-  bool ok = backend_->infer(in, out);
+  bool ok = false;
+  std::string why;
+  try {
+    ok = backend_->infer(in, out);
+  } catch (const std::exception& e) {
+    why = std::string("backend raised: ") + e.what();
+  }
   stats_.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
   // Check every output before the host may commit anything.
-  std::string why;
   for (const auto& f : outs) {
+    if (!why.empty()) break;
     const auto& v = out_[f.name];
     const bool is_mask = std::find(contract_.masks.begin(), contract_.masks.end(), f.name) != contract_.masks.end();
     for (std::int64_t i = 0; i < n && why.empty(); ++i) {

@@ -104,6 +104,9 @@ CompareCases(nowhere_vs_stock nowhere 1 stock 1)
 # so the run is BFB with stock; with abort, the run must stop.
 CreateCase(nan_native replace nan 1.0 1 false native)
 CompareCases(nan_native_vs_stock nan_native 1 stock 1)
+# ... also with a fallback scale: a rejected batch is not merged at all (no scaling)
+CreateCase(nan_native_scaled replace nan 0.5 1 false native)
+CompareCases(nan_native_scaled_vs_stock nan_native_scaled 1 stock 1)
 CreateCase(nan_abort replace nan 1.0 1)
 # (passes only if the run stops for the right reason, not merely if it fails)
 set_tests_properties(${TEST_BASE_NAME}_nan_abort PROPERTIES
