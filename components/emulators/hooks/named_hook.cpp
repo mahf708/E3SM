@@ -340,13 +340,34 @@ bool NamedHook::run_impl(std::int64_t n) {
   stats_.points += n;
   if (total == 0) { ready_ = true; return true; } // empty batches are legal
 
+  // Inputs with declared bounds (the package's training domain, or physical
+  // limits) are checked before the backend runs: an out-of-range input fails
+  // the batch like a bad output, under the same on_error policy.
+  std::string why;
+  {
+    e3sm::emulator::inference::FpeGuard no_fpe;
+    for (const auto& f : contract_.inputs) {
+      if (!f.min && !f.max) continue;
+      const auto& v = in_[f.name];
+      const double lo = f.min.value_or(-std::numeric_limits<double>::max());
+      const double hi = f.max.value_or(std::numeric_limits<double>::max());
+      for (std::size_t i = 0; i < v.size(); ++i)
+        if (!(v[i] >= lo && v[i] <= hi)) {
+          why = "input " + f.name + " out of its contract range at point " + std::to_string(i) +
+                " (value " + std::to_string(v[i]) + ")";
+          break;
+        }
+      if (!why.empty()) break;
+    }
+  }
   const auto t0 = std::chrono::steady_clock::now();
   bool ok = false;
-  std::string why;
-  try {
-    ok = backend_->infer(in, out);
-  } catch (const std::exception& e) {
-    why = std::string("backend raised: ") + e.what();
+  if (why.empty()) {
+    try {
+      ok = backend_->infer(in, out);
+    } catch (const std::exception& e) {
+      why = std::string("backend raised: ") + e.what();
+    }
   }
   stats_.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 

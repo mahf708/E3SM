@@ -218,6 +218,18 @@ TEST_CASE("two packages with the same python module name are refused", "[hooks][
                       Catch::Contains("already loaded from package"));
 }
 
+TEST_CASE("inputs outside their contract range fail the batch", "[hooks][python]") {
+  NamedHook h(kContract, opts("replace", "toy_pkg", "native"));
+  fill(h, {1.0, 2.0});
+  h.input("w", 2)[1] = 5.0e3; // above max
+  REQUIRE_FALSE(h.run(2));
+  REQUIRE(h.stats().fallbacks == 1);
+  NamedHook a(kContract, opts("replace", "toy_pkg", "abort"));
+  fill(a, {1.0, 2.0});
+  a.input("w", 2)[0] = 5.0e3;
+  REQUIRE_THROWS_WITH(a.run(2), Catch::Contains("input w out of its contract range"));
+}
+
 TEST_CASE("python package: output range is checked", "[hooks][python]") {
   NamedHook h(kContract, opts("replace", "toy_pkg", "abort"));
   fill(h, {1.0e6});            // y = 2e6 > max
