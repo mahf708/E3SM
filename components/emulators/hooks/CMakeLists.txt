@@ -35,6 +35,8 @@ if(EMULATOR_ENABLE_TESTS)
   add_test(NAME named_hook_tests COMMAND test_named_hook)
   add_executable(bench_named_hook tests/bench_named_hook.cpp)   # not a test: run by hand
   target_link_libraries(bench_named_hook PRIVATE emulator_hooks_core)
+  add_executable(bench_multi_hook tests/bench_multi_hook.cpp)   # several hooks per process; run by hand
+  target_link_libraries(bench_multi_hook PRIVATE emulator_hooks_core)
 
   if(EMULATOR_ENABLE_PYTHON AND NOT EMULATOR_NUMPY_MISSING AND CMAKE_Fortran_COMPILER_LOADED)
   add_executable(test_hook_fortran tests/test_hook_fortran.F90)
