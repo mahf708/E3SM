@@ -20,7 +20,8 @@
 //   HOOK_BENCH_DUMP     directory: write <tag>.<pid>.steps with every step's time
 // cpus = <allowed CPU count>@<first CPU>; threads = the process's threads at the end.
 // Rows: tag,K,hook,backend,n,init_s,median_s,p90_s,p99_s,max_s,rss_mb,hwm_mb,threads,cpus,isolated
-// (hook = "step" for the whole step). isolated: hook 0's outputs, computed alone
+// (hook = "step" for the whole step). Hook rows end with h=<FNV-1a of all outputs> nz=<non-zero values>,
+// to compare a hook with its solo run. isolated: hook 0's outputs, computed alone
 // before any other hook existed, are bit-identical after all hooks have run.
 #include "named_hook.hpp"
 
@@ -100,6 +101,18 @@ static std::vector<double> outputs(const NamedHook& h) {
     o.insert(o.end(), s.begin(), s.end());
   }
   return o;
+}
+
+// FNV-1a over the bytes of every output: compare a hook's outputs across runs (solo vs with others)
+static std::string hash_outputs(const std::vector<double>& o) {
+  std::uint64_t h = 1469598103934665603ULL;
+  const auto* b = reinterpret_cast<const unsigned char*>(o.data());
+  for (std::size_t i = 0; i < o.size() * sizeof(double); ++i) { h ^= b[i]; h *= 1099511628211ULL; }
+  std::size_t nz = 0;
+  for (double x : o) nz += x != 0.0;
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "h=%016llx nz=%zu", static_cast<unsigned long long>(h), nz);
+  return buf;
 }
 
 struct Stat { double med, p90, p99, max; };
@@ -199,9 +212,11 @@ int main(int argc, char** argv) {
   const std::string cpu = cpus();
   for (int k = 0; k < K; ++k) {
     const auto s = stats(t[k]);
+    const std::string iso = (k == 0 ? (isolated ? "yes " : "NO ") : "") + hash_outputs(outputs(hooks[k])) +
+                            " fb=" + std::to_string(hooks[k].stats().fallbacks);   // rejected batches (shadow: silent)
     std::printf("%s,%d,%d,%s,%lld,%.4e,%.4e,%.4e,%.4e,%.4e,%.0f,%.0f,%.0f,%s,%s\n", tag.c_str(), K, k,
                 backend[k].c_str(), static_cast<long long>(n), init_s[k], s.med, s.p90, s.p99, s.max, rss, hwm,
-                nthreads, cpu.c_str(), k == 0 ? (isolated ? "yes" : "NO") : "");
+                nthreads, cpu.c_str(), iso.c_str());
   }
   const auto s = stats(step);
   std::printf("%s,%d,step,all,%lld,,%.4e,%.4e,%.4e,%.4e,%.0f,%.0f,%.0f,%s,%s%s\n", tag.c_str(), K,
