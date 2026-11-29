@@ -119,10 +119,18 @@ def make_model(p, pkg, c):
     opts = {k: str(v) for k, v in (p.get("options") or {}).items()}
     for d in [pkg] + [x for x in opts.get("python_path", "").split(":") if x]:
         sys.path.insert(0, d)
-    mod = importlib.import_module(opts["python_module"])
-    cfg = dict(opts)
-    cfg["model_path"] = os.path.join(pkg, p["model"]) if p.get("model") else ""
-    return getattr(mod, opts.get("python_factory", "create_emulator"))(cfg)
+    # Load extension modules as the runtime's python backend does (RTLD_DEEPBIND,
+    # unless python_deepbind: "false"), so torch & co. use their own BLAS here too
+    flags = sys.getdlopenflags()
+    if opts.get("python_deepbind", "true") != "false" and hasattr(os, "RTLD_DEEPBIND"):
+        sys.setdlopenflags(os.RTLD_NOW | os.RTLD_DEEPBIND)
+    try:
+        mod = importlib.import_module(opts["python_module"])
+        cfg = dict(opts)
+        cfg["model_path"] = os.path.join(pkg, p["model"]) if p.get("model") else ""
+        return getattr(mod, opts.get("python_factory", "create_emulator"))(cfg)
+    finally:
+        sys.setdlopenflags(flags)
 
 
 def shapes(c, inputs, given=None):
@@ -230,24 +238,38 @@ def batch_invariance(c, p, model, case):
     ins, prm = case["inputs"], case["params"]
     n = len(next(iter(ins.values())))
     base = run(c, model, ins, prm)
-    perm = np.random.default_rng(0).permutation(n)
-    shuf = run(c, model, {k: v[perm] for k, v in ins.items()}, prm)
-    h = n // 2
-    a = run(c, model, {k: v[:h] for k, v in ins.items()}, prm)
-    b = run(c, model, {k: v[h:] for k, v in ins.items()}, prm)
-    worst = 0.0
-    for k in base:
-        for got in (shuf[k][np.argsort(perm)], np.concatenate([a[k], b[k]])):
+    # Adversarial batchings: a permutation, and splits at odd offsets so that
+    # vectorised kernels see different tails (SIMD remainders, GEMM edge blocks).
+    # A point must get the same bits whatever batch and position it lands in.
+    rng = np.random.default_rng(0)
+    perm = rng.permutation(n)
+    trials = [("permutation", perm, [n])]
+    for cuts in ([1, n - 1], [7, n - 7], [13, 251, n - 264], [n // 2 + 3, n - n // 2 - 3]):
+        if all(x > 0 for x in cuts) and sum(cuts) == n:
+            trials.append((f"split {cuts}", np.arange(n), cuts))
+    worst, where = 0.0, ""
+    for name, order, sizes in trials:
+        pieces, start = [], 0
+        for sz in sizes:
+            idx = order[start:start + sz]
+            pieces.append((idx, run(c, model, {k: v[idx] for k, v in ins.items()}, prm)))
+            start += sz
+        for k in base:
+            got = np.empty_like(base[k])
+            for idx, out in pieces:
+                got[idx] = out[k]
             d = np.abs(got - base[k]) / np.maximum(np.abs(base[k]), 1e-300)
-            worst = max(worst, float(np.max(d)) if n else 0.0)
+            m = float(np.max(d)) if n else 0.0
+            if m > worst:
+                worst, where = m, f"{k}, {name}"
     declared = p.get("batch_invariant")
     if worst == 0.0:
-        ok("batch invariance: bit-identical under permutation and splitting"
+        ok(f"batch invariance: bit-identical under {len(trials)} adversarial batchings (permutation, odd splits)"
            + ("" if declared is not None else " (declare batch_invariant: true)"))
     elif declared is True:
-        fail(f"package declares batch_invariant: true, but results differ by {worst:.2e} (relative)")
+        fail(f"package declares batch_invariant: true, but results differ by {worst:.2e} (relative; {where})")
     else:
-        ok(f"batch invariance: NOT bit-identical (max rel diff {worst:.2e}); "
+        ok(f"batch invariance: NOT bit-identical (max rel diff {worst:.2e}, {where}); "
            f"declared batch_invariant: {declared}. replace-mode answers depend on decomposition")
 
 

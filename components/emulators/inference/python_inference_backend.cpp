@@ -10,6 +10,8 @@
 // Python.h must come before any standard header
 #include <Python.h>
 
+#include <dlfcn.h>
+
 #include <iostream>
 #include <sstream>
 #include <vector>
@@ -205,6 +207,79 @@ PyRef as_numpy(const PyRef& numpy, const Tensor& tensor, const void* data,
 
 } // namespace
 
+// Extension modules (torch, ...) ship their own BLAS and math libraries. Loaded
+// with the default dlopen flags, their calls to sgemm_ and friends bind to the
+// copies the host executable already loaded (on Perlmutter, Cray libsci), so a
+// package computes different bits inside e3sm.exe than standalone, and can lose
+// batch invariance (seen in a CIME PEM test). RTLD_DEEPBIND makes each module use
+// its own symbols first. Not when the host already linked libtorch (the
+// libtorch backend): python's torch would then bind to its own copies of
+// libtorch's C++ singletons and fail ("tensor does not have a device").
+// Option python_deepbind: auto (default), true or false.
+bool deepbind_wanted(const std::string& opt) {
+  EMULATOR_INFER_REQUIRE(opt == "auto" || opt == "true" || opt == "false",
+                         "python_deepbind must be auto, true or false, not '" +
+                             opt + "'");
+  if (opt != "auto") {
+    return opt == "true";
+  }
+#ifdef RTLD_NOLOAD
+  if (void* h = dlopen("libtorch_cpu.so", RTLD_LAZY | RTLD_NOLOAD)) {
+    dlclose(h);
+    return false;
+  }
+#endif
+  return true;
+}
+
+class DlopenFlags {
+public:
+  explicit DlopenFlags(bool deepbind) {
+#ifdef RTLD_DEEPBIND
+    if (!deepbind) {
+      return;
+    }
+    sys_ = PyImport_ImportModule("sys");
+    if (sys_ == nullptr) {
+      PyErr_Clear();
+      return;
+    }
+    old_ = PyObject_CallMethod(sys_, "getdlopenflags", nullptr);
+    const long flags = old_ != nullptr ? PyLong_AsLong(old_) : -1;
+    if (flags == -1) {
+      PyErr_Clear();
+      return;
+    }
+    // Keep the interpreter's flags (lazy or now binding), add DEEPBIND
+    PyObject* r = PyObject_CallMethod(sys_, "setdlopenflags", "l",
+                                      flags | RTLD_DEEPBIND);
+    if (r == nullptr) {
+      PyErr_Clear();
+    }
+    Py_XDECREF(r);
+#else
+    (void)deepbind;
+#endif
+  }
+  ~DlopenFlags() {
+    if (sys_ != nullptr && old_ != nullptr) {
+      PyObject* r = PyObject_CallMethod(sys_, "setdlopenflags", "O", old_);
+      if (r == nullptr) {
+        PyErr_Clear();
+      }
+      Py_XDECREF(r);
+    }
+    Py_XDECREF(old_);
+    Py_XDECREF(sys_);
+  }
+  DlopenFlags(const DlopenFlags&) = delete;
+  DlopenFlags& operator=(const DlopenFlags&) = delete;
+
+private:
+  PyObject* sys_ = nullptr;
+  PyObject* old_ = nullptr;
+};
+
 struct PythonBackend::Impl {
   PyRef numpy;
   PyRef model; ///< What the factory returned
@@ -229,6 +304,8 @@ PythonBackend::PythonBackend(const InferenceConfig& config)
   FpeGuard no_fpe;
 
   prepend_sys_path(config.get("python_path"));
+  // Modules imported here and by the factory (which may import lazily)
+  DlopenFlags own_symbols(deepbind_wanted(config.get("python_deepbind", "auto")));
   impl_->numpy = checked(PyImport_ImportModule("numpy"), "importing numpy");
 
   PyRef module = checked(PyImport_ImportModule(module_name.c_str()),
