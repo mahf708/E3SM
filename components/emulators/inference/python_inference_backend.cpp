@@ -220,6 +220,11 @@ bool deepbind_wanted(const std::string& opt) {
   EMULATOR_INFER_REQUIRE(opt == "auto" || opt == "true" || opt == "false",
                          "python_deepbind must be auto, true or false, not '" +
                              opt + "'");
+#ifndef RTLD_DEEPBIND
+  EMULATOR_INFER_REQUIRE(opt != "true",
+                         "python_deepbind: true, but this platform has no "
+                         "RTLD_DEEPBIND");
+#endif
   if (opt != "auto") {
     return opt == "true";
   }
@@ -242,12 +247,20 @@ public:
     sys_ = PyImport_ImportModule("sys");
     if (sys_ == nullptr) {
       PyErr_Clear();
+      warn("cannot import sys");
       return;
+    }
+    // Flags only affect libraries loaded from now on
+    PyObject* modules = PySys_GetObject("modules"); // borrowed
+    if (modules != nullptr && PyDict_GetItemString(modules, "torch") != nullptr) {
+      warn("torch was imported before (it keeps its earlier binding)");
     }
     old_ = PyObject_CallMethod(sys_, "getdlopenflags", nullptr);
     const long flags = old_ != nullptr ? PyLong_AsLong(old_) : -1;
     if (flags == -1) {
       PyErr_Clear();
+      Py_CLEAR(old_);
+      warn("cannot read the dlopen flags");
       return;
     }
     // Keep the interpreter's flags (lazy or now binding), add DEEPBIND
@@ -255,6 +268,7 @@ public:
                                       flags | RTLD_DEEPBIND);
     if (r == nullptr) {
       PyErr_Clear();
+      warn("cannot set the dlopen flags");
     }
     Py_XDECREF(r);
 #else
@@ -276,6 +290,11 @@ public:
   DlopenFlags& operator=(const DlopenFlags&) = delete;
 
 private:
+  static void warn(const char* why) {
+    std::cerr << "[emulator::inference] python_deepbind: " << why
+              << "; the package may use the host's BLAS (results can differ "
+                 "from hookcheck)\n";
+  }
   PyObject* sys_ = nullptr;
   PyObject* old_ = nullptr;
 };

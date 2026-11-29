@@ -121,9 +121,18 @@ def make_model(p, pkg, c):
         sys.path.insert(0, d)
     # Load extension modules as the runtime's python backend does (RTLD_DEEPBIND,
     # unless python_deepbind: "false"), so torch & co. use their own BLAS here too
+    # Same rule as the runtime: auto = on unless libtorch is already loaded
+    # (here: torch already imported, e.g. by a libtorch package)
+    db = opts.get("python_deepbind", "auto").lower()   # YAML false arrives as "False"
+    if db not in ("auto", "true", "false"):
+        fail(f"python_deepbind must be auto, true or false, not {db!r}")
+    if db == "auto":
+        db = "false" if "torch" in sys.modules else "true"
+    if db == "true" and not hasattr(os, "RTLD_DEEPBIND"):
+        fail("python_deepbind: true, but this platform has no RTLD_DEEPBIND")
     flags = sys.getdlopenflags()
-    if opts.get("python_deepbind", "true") != "false" and hasattr(os, "RTLD_DEEPBIND"):
-        sys.setdlopenflags(os.RTLD_NOW | os.RTLD_DEEPBIND)
+    if db == "true":
+        sys.setdlopenflags(flags | os.RTLD_DEEPBIND)
     try:
         mod = importlib.import_module(opts["python_module"])
         cfg = dict(opts)
@@ -229,14 +238,42 @@ def ref_sizes(c, outputs):
     return size
 
 
-def batch_invariance(c, p, model, case):
+def batch_invariance(c, p, model, cases):
+    """Every reference case; see _batch_invariance."""
+    worst, where, ntrials = 0.0, "", 0
+    for i, case in enumerate(cases):
+        r = _batch_invariance(c, model, case)
+        if r is None:
+            return
+        w, wh, nt = r
+        ntrials += nt
+        if w > worst or (w == worst and wh and not where):
+            worst, where = w, (f"case {i}, " if len(cases) > 1 else "") + wh
+    declared = p.get("batch_invariant")
+    if ntrials == 0:
+        ok("batch invariance: not tested (reference cases too small; need >= 16 points)")
+        return
+    if not where:
+        ok(f"batch invariance: bit-identical under {ntrials} adversarial batchings (permutation, odd splits)"
+           + (f" over {len(cases)} cases" if len(cases) > 1 else "")
+           + ("" if declared is not None else " (declare batch_invariant: true)"))
+    elif declared is True:
+        fail(f"package declares batch_invariant: true, but results differ by {worst:.2e} (relative; {where})")
+    else:
+        ok(f"batch invariance: NOT bit-identical (max rel diff {worst:.2e}, {where}); "
+           f"declared batch_invariant: {declared}. replace-mode answers depend on decomposition")
+
+
+def _batch_invariance(c, model, case):
     """Pointwise sites: the same points in another order, or in two batches, must
     give bit-identical results, or answers depend on the MPI decomposition."""
     if c.get("granularity", "pointwise") != "pointwise":
         ok("batch invariance: not tested (site is not pointwise; see the example's own column test)")
-        return
+        return None
     ins, prm = case["inputs"], case["params"]
     n = len(next(iter(ins.values())))
+    if n < 16:
+        return 0.0, "", 0          # too small to split meaningfully; other cases decide
     base = run(c, model, ins, prm)
     # Adversarial batchings: a permutation, and splits at odd offsets so that
     # vectorised kernels see different tails (SIMD remainders, GEMM edge blocks).
@@ -247,7 +284,7 @@ def batch_invariance(c, p, model, case):
     for cuts in ([1, n - 1], [7, n - 7], [13, 251, n - 264], [n // 2 + 3, n - n // 2 - 3]):
         if all(x > 0 for x in cuts) and sum(cuts) == n:
             trials.append((f"split {cuts}", np.arange(n), cuts))
-    worst, where = 0.0, ""
+    worst, where = 0.0, ""   # where != "" means some bits differ
     for name, order, sizes in trials:
         pieces, start = [], 0
         for sz in sizes:
@@ -258,19 +295,16 @@ def batch_invariance(c, p, model, case):
             got = np.empty_like(base[k])
             for idx, out in pieces:
                 got[idx] = out[k]
-            d = np.abs(got - base[k]) / np.maximum(np.abs(base[k]), 1e-300)
-            m = float(np.max(d)) if n else 0.0
-            if m > worst:
+            # Compare bits (NaN == NaN only if same bits; -0.0 != 0.0)
+            differ = got.view(np.uint64) != base[k].view(np.uint64)
+            if not differ.any():
+                continue
+            with np.errstate(invalid="ignore"):
+                d = np.abs(got - base[k]) / np.maximum(np.abs(base[k]), 1e-300)
+            m = np.inf if np.isnan(d[differ]).any() else float(d[differ].max())
+            if not where or m > worst:
                 worst, where = m, f"{k}, {name}"
-    declared = p.get("batch_invariant")
-    if worst == 0.0:
-        ok(f"batch invariance: bit-identical under {len(trials)} adversarial batchings (permutation, odd splits)"
-           + ("" if declared is not None else " (declare batch_invariant: true)"))
-    elif declared is True:
-        fail(f"package declares batch_invariant: true, but results differ by {worst:.2e} (relative; {where})")
-    else:
-        ok(f"batch invariance: NOT bit-identical (max rel diff {worst:.2e}, {where}); "
-           f"declared batch_invariant: {declared}. replace-mode answers depend on decomposition")
+    return worst, where, len(trials)
 
 
 def main():
@@ -335,7 +369,7 @@ def main():
             r = (p.get("params") or {}).get(k) or {}
             if ("min" in r and v < float(r["min"])) or ("max" in r and v > float(r["max"])):
                 fail(f"{case['name']}: reference uses {k}={v}, outside the package's params range {r}")
-    batch_invariance(c, p, model, cases[0])
+    batch_invariance(c, p, model, cases)
     print("PASS")
 
 
