@@ -354,6 +354,7 @@ subroutine diag_init()
    call addfld ('DTENDTH', horiz_only, 'A', 'W/m2',   'Dynamic Tendency of Total (vertically integrated) moist static energy')
    call addfld ('DTENDTQ', horiz_only, 'A', 'kg/m2/s','Dynamic Tendency of Total (vertically integrated) specific humidity')
    call addfld ('DTENDTTW',horiz_only, 'A', 'kg/m2/s','Dynamic Tendency of Total (vertically integrated) total water (Q+CLDLIQ+CLDICE+RAINQM)')
+   call addfld ('IVKE', horiz_only, 'A', 'kg/s2', 'Integrated Vapor Kinetic Energy')
    call addfld ('RELHUM',(/ 'lev' /), 'A','percent','Relative humidity', standard_name='relative_humidity')
    call addfld ('RHW',(/ 'lev' /), 'A','percent'   ,'Relative humidity with respect to liquid')
    call addfld ('RHI',(/ 'lev' /), 'A','percent'   ,'Relative humidity with respect to ice')
@@ -560,6 +561,7 @@ subroutine diag_init()
       call add_default ('TVH      ', 1, ' ')
       call add_default ('DTENDTQ', 1, ' ')
       call add_default ('DTENDTH', 1, ' ')
+      call add_default ('IVKE', 1, ' ')
    end if
    
    if (history_vdiag) then
@@ -1435,6 +1437,17 @@ end subroutine diag_conv_tend_ini
     call outfld ('TUQ     ',ftem4, pcols   ,lchnk     )
     call outfld ('TVQ     ',ftem5, pcols   ,lchnk     )
     call outfld ('TTQ     ',ftem, pcols   ,lchnk     )
+
+!
+! Vertically integrated vapor kinetic energy
+!
+    ftem4(:ncol,:) = ((state%u(:ncol,:)**2 * state%q(:ncol,:,1)**2 + 
+                       state%v(:ncol,:)**2 * state%q(:ncol,:,1)**2) * state%pdel(:ncol,:) * rga * 0.5)
+    do k=2,pver
+       ftem4(:ncol,1) = ftem4(:ncol,1) + ftem4(:ncol,k)
+    end do
+
+    call outfld ('IVKE    ',ftem4, pcols   ,lchnk     )
 
 !
 ! Mass of vertically integrated MSE flux
