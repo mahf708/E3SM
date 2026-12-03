@@ -1,0 +1,110 @@
+# Aerosol providers for `external_aerosol`
+
+`external_aerosol` is an optional EAMxx process that hands the aerosol to a
+python module. It can take SPA's place in `mac_aero_mic`, between
+`cld_fraction` and `p3`. The module fills the five fields SPA normally provides:
+`nccn`, `aero_tau_sw`, `aero_ssa_sw`, `aero_g_sw` and `aero_tau_lw`.
+
+| File | What it is |
+| ---- | ---------- |
+| `particula_aerosol.py` | Particle-resolved aerosol using [Particula](https://uncscode.github.io/particula/) |
+| `replay_aerosol.py` | Records, replays or prescribes the five fields, to test the interface |
+| `test_particula_aerosol.py` | Tests of the Particula provider that do not need EAMxx |
+| `experiments/` | Scripts that run and analyze doubly periodic CASS cases |
+| `data/` | Refractive index of water (Segelstein 1981, CC0) |
+
+## The provider interface
+
+```python
+def create_provider(context, options): ...   # called once, returns an object with
+    .step(timestamp, dt, fields)             # called every physics step
+    .restore(timestamp)                      # only if restore_state: true, on restart
+```
+
+`context` has the local `gids`, `lon`, `lat`, the `rank`, a Fortran `communicator`
+handle, `latent_heat` and `cp`. In doubly periodic runs `lon` and `lat` are x and
+y in meters. `options` is the `provider_options` sublist. `fields` maps names to
+numpy views of host memory: write outputs in place, inputs are read-only.
+
+```yaml
+external_aerosol:
+  py_module_name: particula_aerosol
+  py_module_path: <this directory>
+  winds: true                    # horiz_winds
+  pressure_motion: true          # p_int, omega
+  vertical_mixing: true          # eddy_diff_heat and shoc_mix_dz; needs shoc: export_mix_dz: true
+  water_heat_exchange: true      # step() returns (condensed kg, heat J) per cell
+  plane_cell_area_m2: 25.0e6
+  mass_tracers: [precursor_a, vapor_b]          # extra tracers the provider may update
+  number_diagnostics: [particula_number]
+  mass_diagnostics: [particula_water]
+  provider_options: {release: background, number_per_kg: 1.0e9}
+```
+
+Extra tracers need an initial value in `initial_conditions: constant_fields` and
+room in the dycore (`EAMXX_DP_TRACER_CAPACITY` for the DP test, 10 by default).
+
+## What the Particula provider does
+
+It tracks weighted particles with a position, a seed mass, a condensed organic
+mass and a water mass. Options and defaults are in `DEFAULTS` at the top of
+`particula_aerosol.py`. Each step it
+
+1. moves the particles with the host wind and `omega` (midpoint rule, 5 s
+   substeps), plus a random walk in pressure driven by SHOC's eddy diffusivity;
+2. if `gas_a` and `gas_b` are set, converts A to B at a fixed rate and condenses
+   B, which is treated as non-volatile, on the particles. Each cell loses gas in
+   proportion to the time particles spent in it;
+3. puts particle water in equilibrium with the cell's humidity, capped at
+   `rh_max`, and returns the vapor and latent heat to the host;
+4. computes CCN at 0.1% supersaturation and band optics.
+
+Particula supplies the growth, CCN, uptake, refractive index mixing and Mie
+calculations. The transport, the gas budget and the mapping to host cells are
+written here.
+
+### Limits
+
+- Every rank holds every particle and every column. This suits small doubly
+  periodic domains and nothing else.
+- CPU only. The provider does not use the `device_views` option.
+- P3 owns cloud droplets. Activation does not remove particles and rain does not
+  scavenge them. Particles do not coagulate, sediment or deposit, and there are
+  no sources after the release.
+- Particles follow the resolved wind and SHOC's eddy diffusivity. They do not see
+  the large-scale subsidence that `iop_forcing` applies to the host's tracers.
+- The dry refractive index is one number for all bands, 1.53+0i by default, so
+  dry particles do not absorb in the longwave.
+- The A to B chemistry is synthetic. Its rate and amounts are not from measurements.
+- `nccn` in a cell is a sum over few particles (8 per cell by default), so it
+  changes in steps. Use more particles when size changes matter.
+
+## Build and run
+
+Particula needs python 3.12 or newer and EAMxx embeds the interpreter it is
+configured with, so `Python_EXECUTABLE` must point to an environment with
+Particula, `mpi4py` (built with the same MPI as EAMxx), `pybind11`, `scipy` and
+`netCDF4`. CMake may pick up another python for pybind11 even when
+`Python_EXECUTABLE` is set. `PYBIND11_FINDPYTHON=ON` prevents that:
+
+```bash
+python3.12 -m venv py && . py/bin/activate
+MPICC=$(which mpicc) pip install --no-binary mpi4py mpi4py scipy pybind11 netCDF4 \
+  matplotlib pyyaml pytest "git+https://github.com/uncscode/particula@d852d6921b"
+
+cmake -C <machine file> -DEAMXX_ENABLE_PYTHON=ON -DPython_EXECUTABLE=$PWD/py/bin/python \
+  -DPYBIND11_FINDPYTHON=ON -DPython_ROOT_DIR=$PWD/py -DPython_FIND_VIRTUALENV=ONLY \
+  -DEAMXX_DP_TRACER_CAPACITY=13 ... <E3SM>/components/eamxx
+ninja homme_shoc_cld_spa_p3_rrtmgp_pg2_dp
+
+pytest test_particula_aerosol.py
+experiments/run_case.py --list
+experiments/run_case.py --build <build dir> --out <runs> --nsteps 216 --every 2 --member 1 spa none bg_n1000
+experiments/analyze.py <runs> <results>
+```
+
+This was developed in `ghcr.io/e3sm-project/e3sm-image:gnu13-openmpi4-dev`, whose
+machine file is `~/.cime/e3sm-container-eamxx.cmake`.
+
+To check the interface by itself, run `spa`, `spa_record` and `replay`. All three
+must give identical output.
