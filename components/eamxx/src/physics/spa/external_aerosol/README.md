@@ -8,10 +8,28 @@ python module. It can take SPA's place in `mac_aero_mic`, between
 | File | What it is |
 | ---- | ---------- |
 | `particula_aerosol.py` | Particle-resolved aerosol using [Particula](https://uncscode.github.io/particula/) |
+| `particula_sectional.py` | Size bins carried as EAMxx tracers, with microphysics and optics from Particula |
 | `replay_aerosol.py` | Records, replays or prescribes the five fields, to test the interface |
-| `test_particula_aerosol.py` | Tests of the Particula provider that do not need EAMxx |
+| `test_particula_aerosol.py`, `test_particula_sectional.py` | Tests of the two Particula providers that do not need EAMxx |
 | `experiments/` | Scripts that run and analyze doubly periodic CASS cases |
 | `data/` | Refractive index of water (Segelstein 1981, CC0) |
+
+The constant provider `prescribed_aerosol.py`, the default of the process, is one
+folder up. This page is about `particula_aerosol.py`. `particula_sectional.py` is
+described at the top of the module, and CIME cases in the
+[user guide](../../../../docs/user/external_aerosol.md).
+
+## Which Particula provider
+
+| | `particula_aerosol` | `particula_sectional` |
+| --- | --- | --- |
+| Aerosol is | weighted particles owned by the provider | number per size bin, advected tracers |
+| Transport, mixing | resolved wind and a random walk, in python | EAMxx dycore and SHOC |
+| Restart | provider checkpoint files | EAMxx restart files |
+| Coagulation, rainout | no | yes |
+| Gas uptake, particle water exchange | yes | no (water only in the optics) |
+| Ranks | every rank holds all particles | each rank holds its columns |
+| Domain | small doubly periodic only | no limit in the design, only run doubly periodic so far |
 
 ## The provider interface
 
@@ -44,7 +62,7 @@ external_aerosol:
 Extra tracers need an initial value in `initial_conditions: constant_fields` and
 room in the dycore (`EAMXX_DP_TRACER_CAPACITY` for the DP test, 10 by default).
 
-## What the Particula provider does
+## What `particula_aerosol` does
 
 It tracks weighted particles with a position, a seed mass, a condensed organic
 mass and a water mass. Options and defaults are in `DEFAULTS` at the top of

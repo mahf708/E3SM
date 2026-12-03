@@ -28,22 +28,29 @@ order. `nccn` is in 1/kg, and the optical depths are per layer.
 
 ## Providers in this repository
 
+All but the first are in `components/eamxx/src/physics/spa/external_aerosol`. Its
+`README.md` compares the two Particula providers and describes the
+particle-resolved one.
+
 | Module | Description |
 | --- | --- |
 | `prescribed_aerosol` | five constants; no tracers, only needs numpy |
 | `particula_sectional` | size bins as number tracers, with microphysics and optics from [Particula](https://uncscode.github.io/particula/) |
+| `particula_aerosol` | particle-resolved, with gas uptake and particle water; small doubly periodic domains only; also needs `mpi4py` |
+| `replay_aerosol` | records, replays or prescribes the five fields, to test the interface |
 
 ## Using a provider in a CIME case
 
 ```shell
 ./xmlchange --append SCREAM_CMAKE_OPTIONS=" SCREAM_NUM_TRACERS 22 EAMXX_ENABLE_PYTHON ON Python_EXECUTABLE /path/to/python"
 ./atmchange mac_aero_mic::atm_procs_list=tms,shoc,cld_fraction,external_aerosol,p3
+./atmchange external_aerosol::py_module_path=/path/to/E3SM/components/eamxx/src/physics/spa/external_aerosol
 ./atmchange external_aerosol::py_module_name=particula_sectional
 ./atmchange external_aerosol::thermodynamics=true external_aerosol::cloud_fraction=true external_aerosol::read_tracers=true
 # the nccn of this provider is already the activated number
 ./atmchange p3::spa_ccn_to_nc_factor=1.0 p3::spa_ccn_to_nc_exponent=1.0
 # prints the atmchange commands that declare and initialize the 12 bins
-python components/eamxx/src/physics/spa/particula_sectional.py --bins 12
+python components/eamxx/src/physics/spa/external_aerosol/particula_sectional.py --bins 12
 # provider options
 ./atmchange --add external_aerosol::provider_options::supersaturation=0.003
 ```

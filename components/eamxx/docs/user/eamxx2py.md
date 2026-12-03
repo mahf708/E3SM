@@ -123,6 +123,4 @@ as the process interface.
 
 The `external_aerosol` process has no C++ implementation. It passes host fields to
 a python aerosol model, which returns the CCN and optical properties that SPA
-would otherwise provide. The providers, including one that uses
-[Particula](https://uncscode.github.io/particula/), and their documentation are in
-`components/eamxx/src/physics/spa/external_aerosol`.
+would otherwise provide. See [external aerosol providers](external_aerosol.md).

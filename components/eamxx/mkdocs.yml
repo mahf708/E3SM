@@ -13,6 +13,7 @@ nav:
     - 'Regionally Refined EAMxx': 'user/rrm_eamxx.md'
     - 'Doubly Periodic EAMxx': 'user/dp_eamxx.md'
     - 'Python support': 'user/python.md'
+    - 'External aerosol providers': 'user/external_aerosol.md'
     - 'IO Metadata': 'user/io_metadata.md'
     - 'Multi-Instance and NBFB': 'user/multi-instance-rcs.md'
     - 'EAMxx runtime parameters': 'user/eamxx_params.md'
