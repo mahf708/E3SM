@@ -107,6 +107,10 @@ def fig_dose(members, rows, out):
         y = np.array([[rows[m, c][k] for c in cases] for m in members if (m, cases[0]) in rows])
         ax.plot(x, y.T, "o", ms=4, color=BLUE, alpha=0.35, mec="none")
         ax.plot(x, y.mean(0), "o-", ms=7, color=BLUE, mec="white", label="Particula background")
+        u = np.array([[rows[m, f"ccn_uniform_{DOSE[c]}"][k] for c in cases] for m in members
+                      if (m, f"ccn_uniform_{DOSE[cases[0]]}") in rows])
+        if u.size:
+            ax.plot(x, u.mean(0), "s-", ms=6, color=AQUA, mec="white", label="Uniform CCN, no optics")
         for ref, color, ls, lab in (("none", MUTED, ":", "No aerosol"), ("spa", ORANGE, "--", "Stock SPA")):
             r = [rows[m, ref][k] for m in members if (m, ref) in rows]
             if r:
@@ -114,6 +118,7 @@ def fig_dose(members, rows, out):
         ax.set(xscale="log", title=title, xlabel="Aerosol number (per mg of air)")
         ax.set_xticks(x, [str(v) for v in x])
         ax.minorticks_off()
+    axes[0].set_yscale("log")
     axes[0].legend(frameon=False, fontsize=9)
     fig.savefig(out / "dose_response.png", dpi=170)
 

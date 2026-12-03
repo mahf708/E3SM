@@ -46,6 +46,13 @@ CASES = {
     "bg_n300": particula(number_per_kg=3.0e8),
     "bg_n1000": particula(number_per_kg=1.0e9),
     "bg_n3000": particula(number_per_kg=3.0e9),
+    # The CCN of the bg_n* cases (a quarter of the number) without sampling noise or optics
+    **{f"ccn_uniform_{n}": dict(provider="replay_aerosol",
+                                options=dict(mode="constant", nccn=0.25e6 * n))
+       for n in (30, 100, 300, 1000, 3000)},
+    # P3 takes max(nc, nccn*cldfrac), so noise in nccn raises nc. More particles, less noise
+    "bg_n1000_ppc32": particula(number_per_kg=1.0e9, particles_per_cell=32, publish_optics=False),
+    "bg_n1000_ppc128": particula(number_per_kg=1.0e9, particles_per_cell=128, publish_optics=False),
     # Split the n1000 case by pathway
     "bg_n1000_ccn_only": particula(number_per_kg=1.0e9, publish_optics=False),
     "bg_n1000_optics_only": particula(number_per_kg=1.0e9, publish_ccn=False),
