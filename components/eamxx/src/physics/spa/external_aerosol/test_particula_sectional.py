@@ -282,3 +282,94 @@ def test_result_does_not_depend_on_columns_per_rank():
     for k in big:
         if k != "transported_species":
             assert np.array_equal(big[k], np.concatenate([q[k] for q in parts])), k
+
+
+def parcel_peak(modes, w, temp=284.0, pres=95000.0, n=80):
+    """Peak supersaturation of a rising parcel, integrating T, p and the radius
+    of every droplet class (number per cm3 of air in modes). Shares no growth or
+    cooling formula with UpdraftActivation."""
+    from scipy.integrate import solve_ivp
+    kappa, rv, rd_air, cp, lv = 0.61, 461.5, 287.04, 1004.64, 2.475e6
+    e = np.geomspace(8e-9, 1.0e-6, n + 1)
+    rd = np.sqrt(e[1:] * e[:-1])
+    num = np.zeros(n)
+    for c, rg, sg in modes:
+        num += c * np.diff(0.5 * (1 + ps.erf(np.log(e / rg) / (np.sqrt(2) * np.log(sg)))))
+    num *= 1e6 / (pres / (rd_air * temp))           # per kg of air
+    esat = lambda t: 610.94 * np.exp(17.625 * (t - 273.15) / (t - 30.11))
+    koehler = lambda r, t: (2 * 0.072 / (rv * 998.0 * t) / r
+                            - kappa * rd**3 / np.maximum(r**3 - rd**3, 1e-30))
+    lo, hi = rd * 1.0001, rd * 30                   # equilibrium radius at 99% RH
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        low = koehler(mid, temp) < -0.01
+        lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
+    r0 = 0.5 * (lo + hi)
+    liquid = lambda r: 4 / 3 * np.pi * 998.0 * np.sum(num * r**3)
+    qv0, ql0 = 0.99 * 0.622 * esat(temp) / (pres - 0.378 * 0.99 * esat(temp)), liquid(r0)
+
+    def excess(y):
+        t, p, qv = y[0], y[1], qv0 + ql0 - liquid(y[2:])
+        return qv * p / (0.622 + 0.378 * qv) / esat(t) - 1.0
+
+    def rhs(_, y):
+        t, p, r = y[0], y[1], np.maximum(y[2:], rd)
+        d = 2.11e-5 * (t / 273.15)**1.94 * 101325.0 / p
+        d = d / (1 + d / r * np.sqrt(2 * np.pi / (rv * t)))
+        k = 1e-3 * (4.39 + 0.071 * t)
+        k = k / (1 + k / (0.96 * r * 1.2 * cp) * np.sqrt(2 * np.pi / (rd_air * t)))
+        f = 998.0 * rv * t / (esat(t) * d) + 998.0 * lv / (k * t) * (lv / (rv * t) - 1)
+        dr = (excess(y) - koehler(r, t)) / f / r
+        dql = 4 * np.pi * 998.0 * np.sum(num * r**2 * dr)
+        return np.concatenate([[-ps.GRAV * w / cp + lv / cp * dql,
+                                -p * ps.GRAV / (rd_air * t) * w], dr])
+
+    sol = solve_ivp(rhs, (0, 250.0 / w), np.concatenate([[temp, pres], r0]), method="BDF",
+                    rtol=1e-6, atol=np.concatenate([[1e-6, 1e-2], np.full(n, 1e-12)]),
+                    max_step=1.0 / w)
+    s = np.array([excess(y) for y in sol.y.T])
+    assert sol.success and 0 < s.argmax() < s.size - 1
+    rc = ps.critical_radius(kappa, s.max(), temp)
+    active = sum(c * 0.5 * (1 - ps.erf(np.log(rc / rg) / (np.sqrt(2) * np.log(sg))))
+                 for c, rg, sg in modes)
+    return s.max(), active
+
+
+@pytest.mark.parametrize("w", [0.1, 0.3, 1.0])
+@pytest.mark.parametrize("scale", [1.0, 0.3, 0.1])
+def test_updraft_activation_against_parcel_model(w, scale):
+    modes = [(125.0, 0.011e-6, 1.2), (65.0 * scale, 0.06e-6, 1.7)]
+    s_ref, n_ref = parcel_peak(modes, w)
+    b = make_bins(24)
+    t, p = np.array([284.0]), np.array([95000.0])
+    num = b.lognormal(modes)[:, None] * 1e6 / (p / (287.04 * t))
+    s = ps.UpdraftActivation(b, 0.61).peak(num, w, t, p)
+    n = (b.fraction_above(ps.critical_radius(0.61, s, t)) * b.lognormal(modes)[:, None]).sum()
+    print(f"w {w} scale {scale}: S {100 * s[0]:.3f}% ref {100 * s_ref:.3f}%, N {n:.1f} ref {n_ref:.1f}")
+    assert s[0] == pytest.approx(s_ref, rel=0.2)
+    if s_ref < 0.008:
+        assert n == pytest.approx(n_ref, rel=0.15)
+    else:
+        # The peak reaches the steep edge of the narrow Aitken mode: number is too
+        # high, so the scheme overstates how much small particles make up for a loss
+        assert 0.95 * n_ref < n < 1.5 * n_ref
+
+
+def test_updraft_activation_in_the_provider():
+    fixed, few = ps.create_provider({}, {}), []
+    up = ps.create_provider({}, {"activation": "updraft", "radiation": "false",
+                                 "coagulation": "false", "scavenging": "false"})
+    for scale in (1.0, 0.1):
+        f = fake_fields(nbin=24, qc=3e-4, scale=scale)
+        f["transported_species"]["tke"] = (np.full((3, 8), 0.2), "", "", "")
+        f["cldfrac_liq"][0] = 0.0
+        f["aer_smax"] = np.full((3, 8), np.nan)
+        up.step("t", 100.0, f)
+        few.append(f)
+    # clear columns keep the fixed supersaturation, cloudy ones respond to the aerosol
+    assert np.all(few[0]["aer_smax"][0] == 0.003)
+    assert np.all(few[1]["aer_smax"][1:] > 1.2 * few[0]["aer_smax"][1:])
+    assert np.all(few[1]["nccn"][1:] > 0.1 * few[0]["nccn"][1:])
+    with pytest.raises(ValueError):
+        ps.create_provider({}, {"activation": "maybe"}).step("t", 1.0, fake_fields())
+    assert fixed.opts["activation"] == "fixed"
