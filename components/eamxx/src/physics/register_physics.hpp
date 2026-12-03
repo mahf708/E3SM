@@ -25,6 +25,9 @@
 #endif
 #ifdef EAMXX_HAS_SPA
 #include "physics/spa/eamxx_spa_process_interface.hpp"
+#ifdef EAMXX_HAS_PYTHON
+#include "physics/spa/external_aerosol_process.hpp"
+#endif
 #endif
 #ifdef EAMXX_HAS_SPC
 #include "physics/spc/eamxx_spc_process_interface.hpp"
@@ -84,6 +87,9 @@ inline void register_physics () {
 #endif
 #ifdef EAMXX_HAS_SPA
   proc_factory.register_product("SPA",&create_atmosphere_process<SPA>);
+#ifdef EAMXX_HAS_PYTHON
+  proc_factory.register_product("external_aerosol",&create_atmosphere_process<ExternalAerosolProcess>);
+#endif
 #endif
 #ifdef EAMXX_HAS_SPC
   proc_factory.register_product("SPC",&create_atmosphere_process<SPC>);

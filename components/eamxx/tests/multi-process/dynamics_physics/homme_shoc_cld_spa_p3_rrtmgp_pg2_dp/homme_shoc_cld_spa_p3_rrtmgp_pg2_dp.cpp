@@ -54,11 +54,20 @@ TEST_CASE("scream_homme_physics", "scream_homme_physics") {
   ad.set_comm(atm_comm);
   ad.set_params(ad_params);
   ad.init_scorpio ();
-  ad.init_time_stamps (t0, t0);
+  ad.set_provenance_data();
+  ad.init_time_stamps(t0, util::str_to_time_stamp(ts.isParameter("case_t0") ? ts.get<std::string>("case_t0") : t0_str));
   ad.create_output_managers ();
   ad.create_atm_processes ();
   ad.create_grids ();
   ad.create_fields ();
+  // Radiation carries these values through steps without a new solve.
+  if (ad_params.sublist("scorpio").isSublist("model_restart") || ts.isParameter("case_t0")) {
+    auto fm = ad.get_field_mgr();
+    auto grid = ad.get_grids_manager()->get_grid("physics")->name();
+    for (const char* field : {"rad_heating_pdel","SW_flux_dn","SW_flux_dn_dir","SW_flux_up",
+                              "LW_flux_dn","LW_flux_up","sfc_flux_lw_dn","sfc_flux_sw_net"})
+      fm->add_to_group(field,grid,"RESTART");
+  }
 
   // Setup surface coupler import to be NaNs for fields IOP should overwrite
   const int ncols = ad.get_grids_manager()->get_grid("physics")->get_num_local_dofs();
