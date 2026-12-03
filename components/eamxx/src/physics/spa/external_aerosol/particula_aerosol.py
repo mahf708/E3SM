@@ -86,6 +86,16 @@ DEFAULTS = dict(
 )
 
 
+def convert(default, value):
+    """Give an option the type of its default. CIME cases pass every option as a
+    string, and bool("false") is True."""
+    if isinstance(default, bool) and isinstance(value, str):
+        if value.strip().lower() not in ("true", "false"):
+            raise ValueError(f"Expected true or false, got {value!r}")
+        return value.strip().lower() == "true"
+    return type(default)(value)
+
+
 def saturation_pressure_liquid(t):
     """Buck (1981) saturation vapor pressure over liquid water [Pa], also below 0 C."""
     c = np.asarray(t) - 273.15
@@ -209,7 +219,7 @@ class ParticulaAerosol:
         unknown = set(options) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"Unknown provider_options: {sorted(unknown)}")
-        self.o = {k: type(v)(options.get(k, v)) for k, v in DEFAULTS.items()}
+        self.o = {k: convert(v, options.get(k, v)) for k, v in DEFAULTS.items()}
         self.comm = MPI.Comm.f2py(context["communicator"])
         self.rank = context["rank"]
         self.latent_heat = context["latent_heat"]

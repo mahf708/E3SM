@@ -192,3 +192,13 @@ def test_results_do_not_depend_on_the_decomposition(tmp_path_factory):
     for k in ("nccn", "aero_tau_sw", "aero_tau_lw", "a", "b"):
         np.testing.assert_array_equal(f1[k][mine], f2[k])
     np.testing.assert_array_equal(dm1[mine], dm2)
+
+
+def test_options_given_as_strings_by_cime(cache):
+    prov = make(cache, water="false", publish_optics="False", particles_per_cell="4",
+                number_per_kg="5.0e7")
+    assert prov.o["water"] is False and prov.o["publish_optics"] is False
+    assert prov.o["turbulent_mixing"] is True
+    assert prov.o["particles_per_cell"] == 4 and prov.o["number_per_kg"] == 5.0e7
+    with pytest.raises(ValueError):
+        make(cache, water="no thanks")
