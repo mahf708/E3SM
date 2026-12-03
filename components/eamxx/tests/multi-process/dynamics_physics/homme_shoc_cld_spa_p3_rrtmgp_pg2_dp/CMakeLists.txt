@@ -5,7 +5,8 @@ set (FIXTURES_BASE_NAME ${TEST_BASE_NAME}_generate_output_nc_files)
 
 # Get or create the dynamics lib
 #                 HOMME_TARGET   NP PLEV QSIZE_D
-CreateDynamicsLib("theta-l_kokkos"  4   72   10)
+set(EAMXX_DP_TRACER_CAPACITY 10 CACHE STRING "Tracer capacity for the coupled DP fixture")
+CreateDynamicsLib("theta-l_kokkos" 4 72 ${EAMXX_DP_TRACER_CAPACITY})
 
 # Create the test
 set (TEST_LABELS "dynamics;driver;tms;shoc;cld;spa;p3;rrtmgp;physics;dp")

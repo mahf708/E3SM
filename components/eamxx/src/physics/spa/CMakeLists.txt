@@ -1,4 +1,7 @@
 add_library(spa eamxx_spa_process_interface.cpp)
+if (EAMXX_ENABLE_PYTHON)
+  target_sources(spa PRIVATE external_aerosol_process.cpp)
+endif()
 target_compile_definitions(spa PUBLIC EAMXX_HAS_SPA)
 target_link_libraries(spa eamxx_physics_share scream_share)
 

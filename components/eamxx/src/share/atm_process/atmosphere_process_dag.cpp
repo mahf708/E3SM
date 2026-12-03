@@ -575,7 +575,7 @@ void AtmProcDAG::add_edges () {
       } else {
         // Add the group provider as a parent, but also the provider of each
         // field which is updated after the group
-        m_nodes[id].children.push_back(node.id);
+        m_nodes[last_group_update_id].children.push_back(node.id);
         for (auto fid_id : last_members_update_id) {
           if (fid_id>last_group_update_id) {
             m_nodes[fid_id].children.push_back(node.id);

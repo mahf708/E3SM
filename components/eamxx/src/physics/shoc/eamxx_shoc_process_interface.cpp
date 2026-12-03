@@ -98,6 +98,8 @@ void SHOCMacrophysics::create_requests()
   add_field<Computed>("pbl_height",       scalar2d    , m,            grid_name);
   add_field<Computed>("inv_qc_relvar",    scalar3d_mid, pow(kg/kg,2), grid_name, ps);
   add_field<Computed>("eddy_diff_heat",   scalar3d_mid, m2/s,         grid_name, ps);
+  if (m_params.get<bool>("export_mix_dz", false))
+    add_field<Computed>("shoc_mix_dz", scalar3d_mid, m, grid_name, ps);
   add_field<Computed>("w_variance",       scalar3d_mid, m2/s2,        grid_name, ps);
   add_field<Computed>("cldfrac_liq_prev", scalar3d_mid, none,         grid_name, ps);
   add_field<Computed>("ustar",            scalar2d,     m/s,          grid_name, ps);
@@ -555,6 +557,9 @@ void SHOCMacrophysics::run_impl (const double dt)
                        scan_policy,
                        shoc_preprocess);
   Kokkos::fence();
+
+  if (m_params.get<bool>("export_mix_dz", false))
+    Kokkos::deep_copy(get_field_out("shoc_mix_dz").get_view<Pack**>(), m_buffer.dz);
 
   auto wtracer_sfc = shoc_preprocess.wtracer_sfc;
   Kokkos::deep_copy(wtracer_sfc, 0);
