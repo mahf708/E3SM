@@ -4,10 +4,21 @@
 #include "share/physics/physics_constants.hpp"
 #include "share/atm_process/atmosphere_process_pyhelpers.hpp"
 #include "share/field/field_pyutils.hpp"
+#include <ekat_fpe.hpp>
 #include "share/property_checks/field_within_interval_check.hpp"
 
 namespace scream
 {
+
+namespace {
+// Python libraries raise floating point flags in normal operation, so debug
+// builds must not trap while the provider runs (as PySession::safe_import does)
+struct NoFpeTraps {
+  NoFpeTraps () : saved(ekat::get_enabled_fpes()) { ekat::disable_all_fpes(); }
+  ~NoFpeTraps () { ekat::enable_fpes(saved); }
+  const int saved;
+};
+} // namespace
 
 void
 ExternalAerosolProcess::create_requests()
@@ -79,6 +90,7 @@ ExternalAerosolProcess::create_requests()
 }
 
 void ExternalAerosolProcess::initialize_impl(RunType run_type) {
+  NoFpeTraps no_traps;
   using PC = physics::Constants<Real>;
   EKAT_REQUIRE_MSG(has_py_module(), "external_aerosol requires py_module_name");
   const auto grid = m_grids_manager->get_grid("physics");
@@ -132,6 +144,7 @@ void ExternalAerosolProcess::initialize_impl(RunType run_type) {
 }
 
 void ExternalAerosolProcess::run_impl(double dt) {
+  NoFpeTraps no_traps;
   pybind11::dict fields;
   if (m_params.get<bool>("device_views",false)) {
     Kokkos::fence();

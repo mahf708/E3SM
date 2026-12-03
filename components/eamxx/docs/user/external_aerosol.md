@@ -50,3 +50,9 @@ python components/eamxx/src/physics/spa/particula_sectional.py --bins 12
 
 The options and the processes that `particula_sectional` leaves out are listed
 at the top of the module. Its offline tests are in `test_particula_sectional.py`.
+
+Two provider options must agree with P3, or the aerosol is rained out at a
+different rate than the cloud water: `rain_fraction_one` (same value as
+`p3::set_cld_frac_r_to_one`) and the KK2000 constants. Set
+`p3::extra_p3_diags=true` and compare `aer_dn_scav` with `qc2qr_autoconv` and
+`qc2qr_accret` to check a new configuration.

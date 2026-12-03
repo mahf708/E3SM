@@ -6,15 +6,24 @@ supplies the Brownian coagulation kernel, the kappa-Koehler activation
 diameter, the humidified radius and the Mie optics.
 
 One call to ``step`` does, for every cell, in this order:
-  1. coagulation (Particula kernel, number/mass conserving fixed-pivot gain)
-  2. in-cloud (nucleation) scavenging of the activated bins, at the rate at
-     which P3's KK2000 autoconversion + accretion turn cloud water into rain
+  1. coagulation (Particula kernel on dry sizes; fixed-pivot gain that
+     conserves number and mass, except that the last bin conserves mass only)
+  2. in-cloud (nucleation) scavenging: the cloudy part of the cell loses its
+     activated aerosol at the rate at which P3 is about to turn that cloud
+     water into rain (KK2000, same cloud and rain fractions, same dry basis)
   3. CCN at a fixed supersaturation                   -> nccn   [#/kg]
   4. wet optical properties in the RRTMGP bands       -> aero_{tau,ssa,g}_sw,
                                                          aero_tau_lw
+Keep in step with the case: ``rain_fraction_one`` must equal
+``p3::set_cld_frac_r_to_one``, and the KK2000 constants must equal P3's.
+
 Not included: resuspension by evaporating rain, below-cloud scavenging, dry
-deposition, surface sources, condensational growth. The aerosol is a single
-internally-mixed, fully soluble material (default: ammonium sulfate).
+deposition, surface sources, condensational growth, collection of unactivated
+particles by droplets, and feedback of the aerosol number on supersaturation
+(``nccn`` is linear in the number; a fixed S cannot respond to scavenging).
+The optics count all particles, including those inside cloud droplets. The
+aerosol is a single internally-mixed, fully soluble material (default:
+ammonium sulfate).
 
 The number of bins is the number of ``number_tracers`` in the case (EAMxx must
 be built with SCREAM_NUM_TRACERS >= 10 + bins); run this file as a script to
@@ -27,7 +36,15 @@ import argparse
 import re
 import sys
 
+import netCDF4
 import numpy as np
+from particula.dynamics.coagulation.brownian_kernel import (
+    get_brownian_kernel_via_system_state)
+from particula.optics import get_cross_sections, get_mie_efficiencies
+from particula.optics.humidity import hydrate_index, subsaturated_growth
+from particula.particles.properties.kappa_kohler import (
+    get_kappa_kohler_critical_dry_diameter)
+from scipy.special import erf
 
 GRAV = 9.80616
 RD = 287.042
@@ -60,6 +77,7 @@ DEFAULTS = dict(
     # KK2000 as in P3 (keep in sync with the p3 namelist)
     auto_pref=1350.0, auto_qc_exp=2.47, auto_nc_exp=1.79,
     accr_pref=67.0, accr_qc_exp=1.15, accr_qr_exp=1.15,
+    rain_fraction_one=True,  # same value as p3::set_cld_frac_r_to_one
     tracer_prefix="aer_n",
 )
 
@@ -89,6 +107,15 @@ def parse_options(options):
     return opts
 
 
+def ordered_sum(terms):
+    """Sum over the first axis in a fixed order. numpy and BLAS reductions
+    depend on the array shape, hence on the number of columns per rank."""
+    out = np.zeros_like(terms[0])
+    for term in terms:
+        out += term
+    return out
+
+
 class Bins:
     """Log-spaced dry-radius bins, one-moment (number), pivot at log center."""
 
@@ -100,7 +127,6 @@ class Bins:
 
     def lognormal(self, modes):
         """Number per bin for modes (number, median radius, sigma_g)."""
-        from scipy.special import erf
         out = np.zeros(self.n)
         for num, rg, sg in modes:
             cdf = 0.5 * (1 + erf(np.log(self.edges / rg)
@@ -120,8 +146,6 @@ class Coagulation:
     """Particula Brownian kernel on a (T, ln p) table + fixed-pivot gain."""
 
     def __init__(self, bins, nt=13, np_=13):
-        from particula.dynamics.coagulation.brownian_kernel import (
-            get_brownian_kernel_via_system_state)
         self.bins = bins
         self.t = np.linspace(180.0, 330.0, nt)
         self.lnp = np.linspace(np.log(1.0e4), np.log(1.1e5), np_)
@@ -141,7 +165,8 @@ class Coagulation:
                 i = np.searchsorted(m, v, side="right") - 1
                 w[i, j, k] = (m[i + 1] - v) / (m[i + 1] - m[i])
                 w[i + 1, j, k] = 1.0 - w[i, j, k]
-        self.weight = w.reshape(n, n * n)
+        self.gains = [(i, j, k, 0.5 * w[i, j, k])
+                      for i, j, k in zip(*np.nonzero(w))]
 
     def kernel(self, temp, pres):
         """Kernel [m3/s], shape (n, n, ncell)."""
@@ -156,23 +181,34 @@ class Coagulation:
              + fx * ((1 - fy) * tab[i + 1, j] + fy * tab[i + 1, j + 1]))
         return np.moveaxis(k, 0, -1)
 
-    def tendency(self, num, temp, pres, rho):
-        """dN/dt [#/kg/s] for num (bin, cell) [#/kg]."""
-        n = self.bins.n
+    def rates(self, num, temp, pres, rho):
+        """Gain and loss of number [#/kg/s] for num (bin, cell) [#/kg]."""
         pairs = self.kernel(temp, pres) * num[:, None] * num[None, :] * rho
-        loss = pairs.sum(axis=1)
-        gain = 0.5 * self.weight @ pairs.reshape(n * n, -1)
+        loss = ordered_sum(np.swapaxes(pairs, 0, 1))
+        gain = np.zeros_like(loss)
+        for i, j, k, weight in self.gains:
+            gain[i] += weight * pairs[j, k]
+        return gain, loss
+
+    def tendency(self, num, temp, pres, rho):
+        gain, loss = self.rates(num, temp, pres, rho)
         return gain - loss
+
+    def step(self, num, temp, pres, rho, dt):
+        """Explicit step. Where a bin would go negative, all rates of that
+        cell are scaled down together, so that mass is still conserved."""
+        gain, loss = self.rates(num, temp, pres, rho)
+        scale = np.ones_like(temp)
+        for n_bin, loss_bin in zip(num, loss):
+            big = dt * loss_bin > n_bin
+            scale[big] = np.minimum(scale[big], n_bin[big] / (dt * loss_bin[big]))
+        return np.maximum(num + dt * scale * (gain - loss), 0.0)
 
 
 class Optics:
     """Per-particle wet cross sections on a (bin, RH, band) table."""
 
     def __init__(self, bins, opts, n_sub=3):
-        import netCDF4
-        from particula.optics import get_cross_sections, get_mie_efficiencies
-        from particula.optics.humidity import (hydrate_index,
-                                               subsaturated_growth)
         with netCDF4.Dataset(opts["physprops"]) as ds:
             def index(kind, band):
                 z = np.squeeze(np.array(ds[f"refindex_real_{kind}_{band}"][:]))
@@ -219,7 +255,7 @@ class Optics:
 
         def total(table):
             sigma = (1 - f) * table[:, i] + f * table[:, i + 1]
-            return np.einsum("bc,bcw->cw", column_number, sigma)
+            return ordered_sum(column_number[:, :, None] * sigma)
 
         tau, sca, scag = (total(t) for t in self.sw)
         ssa = np.where(tau > 0, sca / np.maximum(tau, 1e-300), 0.0)
@@ -229,19 +265,18 @@ class Optics:
 
 def critical_radius(kappa, supersaturation, temp):
     """Smallest dry radius [m] that activates (Particula kappa-Koehler)."""
-    from particula.particles.properties.kappa_kohler import (
-        get_kappa_kohler_critical_dry_diameter)
     kelvin_diameter = 4 * 0.072 / (RV * 998.0 * temp)
     return 0.5 * get_kappa_kohler_critical_dry_diameter(
         kappa, 1.0 + supersaturation, kelvin_diameter)
 
 
 def relative_humidity(temp, pres, qv):
-    """RH over liquid from specific humidity (Particula Buck pressure)."""
-    from particula.gas.properties.vapor_pressure_module import (
-        get_buck_vapor_pressure)
+    """RH over liquid water at all temperatures (Buck 1996, liquid branch).
+    Particula's Buck function switches to ice below 273.15 K."""
     vapor = qv * pres / (RD / RV + (1 - RD / RV) * qv)
-    return vapor / get_buck_vapor_pressure(np.maximum(temp, 180.0))
+    tc = np.maximum(temp, 180.0) - 273.15
+    return vapor / (611.21 * np.exp((18.678 - tc / 234.5)
+                                    * (tc / (257.14 + tc))))
 
 
 class Provider:
@@ -262,28 +297,33 @@ class Provider:
                   flush=True)
 
     def rain_rate(self, fields, nccn, rho, cf):
-        """Fraction of cloud water converted to rain per second (KK2000)."""
+        """Rate [1/s] at which P3 will turn the cloud water of the cloudy part
+        of each cell into rain (KK2000), with P3's own conventions: dry mixing
+        ratios, nc = max(nc, nccn * cf), and the rain fraction of the case."""
         o = self.opts
         sp = fields["transported_species"]
-        qc, nc, qr = (np.maximum(np.asarray(sp[k][0]), 0).ravel()
+        dry = (np.asarray(fields["pseudo_density"])
+               / np.asarray(fields["pseudo_density_dry"])).ravel()
+        qc, nc, qr = (np.maximum(np.asarray(sp[k][0]), 0).ravel() * dry
                       for k in ("qc", "nc", "qr"))
-        cloudy = (qc > 1.0e-6) & (cf > 1.0e-3)
-        c = np.where(cloudy, cf, 1.0)
+        c = np.maximum(cf, 1.0e-4)
+        cloudy = qc / c >= 1.0e-8
         qci = np.where(cloudy, qc / c, 1.0)
-        qri = qr / c                       # rain fraction ~ cloud fraction
-        ncm3 = np.maximum(np.maximum(nc / c, nccn) * rho * 1e-6, 1e-3)
+        qri = qr if o["rain_fraction_one"] else qr / c
+        ncm3 = np.maximum(np.maximum(nc / c, nccn) * rho / dry * 1e-6, 1e-3)
         auto = o["auto_pref"] * qci**o["auto_qc_exp"] * ncm3**-o["auto_nc_exp"]
-        accr = (o["accr_pref"] * qci**o["accr_qc_exp"]
-                * qri**o["accr_qr_exp"])
-        # cell-mean loss rate: only the cloudy part of the cell is scavenged
-        return np.where(cloudy, c * (auto + accr) / qci, 0.0)
+        accr = np.where(qri >= 1.0e-14, o["accr_pref"] * qci**o["accr_qc_exp"]
+                        * qri**o["accr_qr_exp"], 0.0)
+        return np.where(cloudy, (auto + accr) / qci, 0.0)
 
     def step(self, timestamp, dt, fields):
         o = self.opts
         if self.bins is None:
             # digits only: diagnostics such as aer_num share the prefix
             pattern = re.compile(re.escape(o["tracer_prefix"]) + r"\d+")
-            self._setup(sorted(k for k in fields if pattern.fullmatch(k)))
+            self._setup(sorted(
+                (k for k in fields if pattern.fullmatch(k)),
+                key=lambda k: int(k[len(o["tracer_prefix"]):])))
         # The host enables floating point traps; numpy masks need them quiet.
         with np.errstate(all="ignore"):
             self._step(dt, fields)
@@ -297,21 +337,22 @@ class Provider:
         num = np.stack([np.asarray(fields[k]).ravel() for k in self.names])
         num = np.maximum(num, 0.0)
 
-        before = num.sum(0)
+        before = ordered_sum(num)
         if self.coag is not None:
-            num = np.maximum(
-                num + dt * self.coag.tendency(num, temp, pres, rho), 0.0)
-        after_coag = num.sum(0)
+            num = self.coag.step(num, temp, pres, rho, dt)
+        after_coag = ordered_sum(num)
 
         active = bins.fraction_above(
             critical_radius(o["kappa"], o["supersaturation"], temp))
-        nccn = (active * num).sum(0)
+        nccn = ordered_sum(active * num)
         if o["scavenging"]:
             cf = np.clip(np.asarray(fields["cldfrac_liq"]).ravel(), 0, 1)
             rate = self.rain_rate(fields, nccn, rho, cf)
-            num = num * (1 - active * -np.expm1(-rate * dt))
-            nccn = (active * num).sum(0)
-        after_scav = num.sum(0)
+            # P3 takes one explicit step and cannot remove more than the cloud
+            # holds; only the aerosol of the cloudy part of the cell is lost.
+            num = num * (1 - active * cf * np.minimum(rate * dt, 1.0))
+            nccn = ordered_sum(active * num)
+        after_scav = ordered_sum(num)
 
         for name, values in zip(self.names, num):
             fields[name][...] = values.reshape(shape)
@@ -332,7 +373,7 @@ class Provider:
         for key, val in (("aer_num", after_scav),
                          ("aer_dn_coag", after_coag - before),
                          ("aer_dn_scav", after_scav - after_coag),
-                         ("aer_mass", bins.mass @ num)):
+                         ("aer_mass", ordered_sum(bins.mass[:, None] * num))):
             if key in fields:
                 fields[key][...] = val.reshape(shape)
 
