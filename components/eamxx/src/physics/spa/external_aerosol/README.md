@@ -76,8 +76,16 @@ written here.
 - The dry refractive index is one number for all bands, 1.53+0i by default, so
   dry particles do not absorb in the longwave.
 - The A to B chemistry is synthetic. Its rate and amounts are not from measurements.
-- `nccn` in a cell is a sum over few particles (8 per cell by default), so it
-  changes in steps. Use more particles when size changes matter.
+- Too few particles give too many droplets. P3 takes `max(nc, nccn*cldfrac)`, so
+  cell-to-cell sampling noise in `nccn` only ever raises `nc`. With 250 CCN per mg
+  in the CASS case, droplet number is 266 per mg for uniform CCN, and 480, 361 and
+  320 per mg with 8, 32 and 128 particles per cell. The first three are means of 5
+  members, the last is one run. Liquid water path differs by less than 2%. Compare with the
+  `ccn_uniform_*` cases before interpreting droplet numbers.
+- Part of that excess is not noise. A background that starts uniform drifts to
+  about 15 to 20% more CCN near 800 hPa, whatever the number of particles. The
+  cause is not known. The interpolated wind is not exactly mass conserving, and
+  particles do not see the large-scale subsidence.
 
 ## Build and run
 
