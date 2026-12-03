@@ -4,6 +4,7 @@
 #include "share/physics/physics_constants.hpp"
 #include "share/atm_process/atmosphere_process_pyhelpers.hpp"
 #include "share/field/field_pyutils.hpp"
+#include "share/property_checks/field_within_interval_check.hpp"
 
 namespace scream
 {
@@ -55,6 +56,9 @@ ExternalAerosolProcess::create_requests()
     add_field<Required>("eddy_diff_heat",scalar,pow(m,2)/s,gn,ps);
     add_field<Required>("shoc_mix_dz",scalar,m,gn,ps);
   }
+  // In-cloud processes in the provider need the liquid cloud fraction from SHOC
+  if (m_params.get<bool>("cloud_fraction",false))
+    add_field<Required>("cldfrac_liq",scalar,none,gn,ps);
   if (m_params.get<bool>("read_tracers",false))
     add_group<Required>("tracers",gn);
   using Names = std::vector<std::string>;
@@ -112,6 +116,17 @@ void ExternalAerosolProcess::initialize_impl(RunType run_type) {
   EKAT_REQUIRE_MSG(settings.sublist_names().empty(), "Expected flat provider options.");
   const auto& module = std::any_cast<const pybind11::module_&>(m_py_module);
   exchange = module.attr("create_provider")(context,options);
+
+  // Same checks SPA does on the fields read by P3 and RRTMGP
+  if (not m_params.get<bool>("observe_feedback",false)) {
+    using FWI = FieldWithinIntervalCheck;
+    add_postcondition_check<FWI>(get_field_out("nccn"),grid,0.0,1e11,false);
+    add_postcondition_check<FWI>(get_field_out("aero_g_sw"),grid,0.0,1.0,false);
+    add_postcondition_check<FWI>(get_field_out("aero_ssa_sw"),grid,0.0,1.0,false);
+    add_postcondition_check<FWI>(get_field_out("aero_tau_sw"),grid,0.0,10.0,false);
+    add_postcondition_check<FWI>(get_field_out("aero_tau_lw"),grid,0.0,10.0,false);
+  }
+
   if (run_type == RunType::Restart && m_params.get<bool>("restore_state",false))
     std::any_cast<const pybind11::object&>(exchange).attr("restore")(start_of_step_ts().to_string());
 }

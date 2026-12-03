@@ -1,0 +1,52 @@
+# External aerosol providers
+
+The `external_aerosol` atmosphere process lets a Python module supply the five
+aerosol fields that SPA normally supplies: `nccn` (read by P3) and
+`aero_tau_sw`, `aero_ssa_sw`, `aero_g_sw`, `aero_tau_lw` (read by RRTMGP).
+The module can also own advected tracers, which EAMxx transports, mixes
+and writes to restart files.
+
+EAMxx must be built with `EAMXX_ENABLE_PYTHON=ON` (see
+[calling python from EAMxx](eamxx2py.md)), and `SCREAM_NUM_TRACERS` must leave
+room for the provider's tracers. At run time `PYTHONPATH` must point to the
+site-packages folder with the provider's dependencies.
+
+## Provider interface
+
+```python
+def create_provider(context, options):   # once per rank
+    return Provider(...)
+
+class Provider:
+    def step(self, timestamp, dt, fields):   # every physics step
+        fields["nccn"][...] = ...
+```
+
+`fields` maps names to arrays that alias EAMxx memory: write in place. Scalars
+are `(column, level)` and optics are `(column, band, level)`, in the RRTMGP band
+order. `nccn` is in 1/kg, and the optical depths are per layer.
+
+## Providers in this repository
+
+| Module | Description |
+| --- | --- |
+| `prescribed_aerosol` | five constants; no tracers, only needs numpy |
+| `particula_sectional` | size bins as number tracers, with microphysics and optics from [Particula](https://uncscode.github.io/particula/) |
+
+## Using a provider in a CIME case
+
+```shell
+./xmlchange --append SCREAM_CMAKE_OPTIONS=" SCREAM_NUM_TRACERS 22 EAMXX_ENABLE_PYTHON ON Python_EXECUTABLE /path/to/python"
+./atmchange mac_aero_mic::atm_procs_list=tms,shoc,cld_fraction,external_aerosol,p3
+./atmchange external_aerosol::py_module_name=particula_sectional
+./atmchange external_aerosol::thermodynamics=true external_aerosol::cloud_fraction=true external_aerosol::read_tracers=true
+# the nccn of this provider is already the activated number
+./atmchange p3::spa_ccn_to_nc_factor=1.0 p3::spa_ccn_to_nc_exponent=1.0
+# prints the atmchange commands that declare and initialize the 12 bins
+python components/eamxx/src/physics/spa/particula_sectional.py --bins 12
+# provider options
+./atmchange --add external_aerosol::provider_options::supersaturation=0.003
+```
+
+The options and the processes that `particula_sectional` leaves out are listed
+at the top of the module. Its offline tests are in `test_particula_sectional.py`.

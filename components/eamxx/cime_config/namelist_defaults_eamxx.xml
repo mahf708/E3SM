@@ -284,6 +284,7 @@ be lost if SCREAM_HACK_XML is not enabled.
       <coeff_kh_horiz type="real" doc="Horizontal eddy diffusivity coefficient for heat">0.1</coeff_kh_horiz>
       <coeff_km_horiz type="real" doc="Horizontal eddy diffusivity coefficient for momentum">0.1</coeff_km_horiz>
       <extra_shoc_diags type="logical" doc="Extra SHOC diagnostics">false</extra_shoc_diags>
+      <export_mix_dz type="logical" doc="Compute field shoc_mix_dz (SHOC layer thickness), used by external_aerosol::vertical_mixing">false</export_mix_dz>
       <shoc_1p5tke type="logical" doc="turn off SGS variability in SHOC, effectively reducing it to a 1.5 TKE closure">false</shoc_1p5tke>
     </shoc>
 
@@ -591,6 +592,31 @@ be lost if SCREAM_HACK_XML is not enabled.
 
       <time_interpolation_method type="string" doc="Method for interpolating SPA data in time">yearly_periodic</time_interpolation_method>
     </spa>
+
+    <!-- External aerosol: a python module supplies the aerosol fields SPA normally supplies.
+         To use it, replace 'spa' with 'external_aerosol' in mac_aero_mic::atm_procs_list.
+         Requires EAMXX_ENABLE_PYTHON=ON. See docs/user/external_aerosol.md -->
+    <external_aerosol inherit="atm_proc_base">
+      <py_module_name type="string" doc="Python module with create_provider(context,options)">prescribed_aerosol</py_module_name>
+      <py_module_path type="string" doc="Directory containing py_module_name">${SRCROOT}/components/eamxx/src/physics/spa</py_module_path>
+      <device_views type="logical" doc="Hand device (CUDA) arrays to the provider, rather than host arrays">false</device_views>
+      <observe_feedback type="logical" doc="Read the aerosol outputs of another process (e.g. spa) instead of computing them">false</observe_feedback>
+      <thermodynamics type="logical" doc="Provide p_mid, pseudo_density, pseudo_density_dry, T_mid, qv">false</thermodynamics>
+      <winds type="logical" doc="Provide horiz_winds">false</winds>
+      <pressure_motion type="logical" doc="Provide p_int, omega">false</pressure_motion>
+      <vertical_mixing type="logical" doc="Provide eddy_diff_heat, shoc_mix_dz (needs shoc::export_mix_dz=true)">false</vertical_mixing>
+      <cloud_fraction type="logical" doc="Provide cldfrac_liq">false</cloud_fraction>
+      <read_tracers type="logical" doc="Provide read-only access to all the advected tracers">false</read_tracers>
+      <water_heat_exchange type="logical" doc="Apply the water and heat exchange returned by the provider">false</water_heat_exchange>
+      <plane_cell_area_m2 type="real" doc="Cell area (doubly periodic), used if water_heat_exchange=true">0.0</plane_cell_area_m2>
+      <turbulent_carriers type="logical" doc="Whether SHOC mixes the provider's tracers">true</turbulent_carriers>
+      <restore_state type="logical" doc="Call the provider's restore method on restarts">false</restore_state>
+      <number_tracers type="array(string)" doc="Advected tracers owned by the provider [1/kg]"/>
+      <mass_tracers type="array(string)" doc="Advected tracers owned by the provider [kg/kg]"/>
+      <number_diagnostics type="array(string)" doc="Diagnostics computed by the provider [1/kg]"/>
+      <mass_diagnostics type="array(string)" doc="Diagnostics computed by the provider [kg/kg]"/>
+      <provider_options open="true" leaf_type="string" leaf_doc="Provider option, passed to create_provider as a string"/>
+    </external_aerosol>
 
     <!-- Simple Prescribed Chemistry (SPC) -->
     <spc inherit="atm_proc_base">
