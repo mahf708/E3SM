@@ -7,8 +7,8 @@ The provider owns a set of weighted particles. Each one represents many identica
 real particles and carries its position (x, y in m, p in Pa), a seed mass, a mass of
 condensed organic vapor and a mass of liquid water. Every step it
 
-  1. moves particles with the host wind and omega, plus an optional random walk
-     driven by SHOC's eddy diffusivity;
+  1. moves particles with the host wind and omega, and optionally between levels at
+     random, as SHOC's eddy diffusivity would mix a tracer;
   2. (optional) converts gas A to gas B and condenses B on particles, charging each
      cell for the time particles spent in it;
   3. (optional) re-equilibrates particle water with the humidity of the cell the
@@ -312,11 +312,11 @@ class ParticulaAerosol:
 
         mixing = self.o["turbulent_mixing"]
         if mixing:
-            # K in pressure coordinates, (dp/dz)^2 K_z. A walk in p keeps a tracer that is
-            # uniform per unit air mass uniform, which is what SHOC's diffusion does.
+            # K in pressure coordinates, (dp/dz)^2 K_z, at the interfaces
             kp = h["kh"] * (h["dp"] / h["dz"]) ** 2
             ki = np.zeros_like(p_int)
             ki[:, 1:-1] = 0.5 * (kp[:, 1:] + kp[:, :-1])
+            jump = level_jumps(p_int, ki, ds)
         visits = []
         x, y, p = P["x"], P["y"], P["p"]
         for _ in range(nsub):
@@ -329,15 +329,13 @@ class ParticulaAerosol:
             top, sfc = p_int[col, 0], p_int[col, -1]
             p = reflect(p, top, sfc)
             if mixing:
+                # Particles that change level land anywhere in it, the others stay put
                 k = find_level(p_int, col, p)
-                thick = p_int[col, k + 1] - p_int[col, k]
-                slope = (ki[col, k + 1] - ki[col, k]) / thick
-                mid = reflect(p + 0.5 * ds * slope, top, sfc)
-                km = find_level(p_int, col, mid)
-                am = (mid - p_int[col, km]) / (p_int[col, km + 1] - p_int[col, km])
-                kmid = (1 - am) * ki[col, km] + am * ki[col, km + 1]
-                p = p + ds * slope + np.sqrt(2 * ds * np.maximum(kmid, 0)) * rng.standard_normal(p.size)
-                p = reflect(p, top, sfc)
+                row = col * nlev + k
+                new = np.searchsorted(jump, row + rng.random(p.size), side="right") - row * nlev
+                new = np.clip(new, 0, nlev - 1)
+                land = p_int[col, new] + rng.random(p.size) * (p_int[col, new + 1] - p_int[col, new])
+                p = np.where(new == k, p, land)
             if conductance is not None:
                 k = find_level(p_int, col, p)
                 visits.append((col * nlev + k, conductance[k, np.arange(p.size)] * ds))
@@ -525,6 +523,30 @@ class ParticulaAerosol:
             if new:
                 w.writeheader()
             w.writerow({k: float(v) if isinstance(v, np.floating) else v for k, v in row.items()})
+
+
+def level_jumps(p_int, ki, dt):
+    """Cumulative probabilities of ending in each level, for a particle starting in each
+    (column, level), plus the row number, flattened so that one searchsorted serves all.
+
+    The probabilities are the rows of (I - dt L)^-1, with L the finite volume diffusion
+    operator on the host levels. They preserve a tracer that is uniform per unit air mass
+    for any dt. A random walk with a drift term does not where K changes by orders of
+    magnitude between two levels, as at cloud top: particles pile up on the low K side.
+    """
+    dp = np.diff(p_int, axis=1)
+    ncol, nlev = dp.shape
+    flux = dt * ki[:, 1:-1] / (0.5 * (dp[:, 1:] + dp[:, :-1]))
+    a = np.zeros((ncol, nlev, nlev))
+    k = np.arange(nlev)
+    a[:, k, k] = 1.0
+    a[:, k[:-1], k[:-1]] += flux / dp[:, :-1]
+    a[:, k[1:], k[1:]] += flux / dp[:, 1:]
+    a[:, k[:-1], k[1:]] = -flux / dp[:, :-1]
+    a[:, k[1:], k[:-1]] = -flux / dp[:, 1:]
+    cdf = np.cumsum(np.maximum(np.linalg.inv(a), 0.0), axis=2)
+    cdf /= cdf[:, :, -1:]
+    return (cdf + np.arange(ncol * nlev).reshape(ncol, nlev, 1)).ravel()
 
 
 def reflect(p, top, sfc):

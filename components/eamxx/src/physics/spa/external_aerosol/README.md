@@ -24,7 +24,7 @@ described at the top of the module, and CIME cases in the
 | | `particula_aerosol` | `particula_sectional` |
 | --- | --- | --- |
 | Aerosol is | weighted particles owned by the provider | number per size bin, advected tracers |
-| Transport, mixing | resolved wind and a random walk, in python | EAMxx dycore and SHOC |
+| Transport, mixing | resolved wind and random jumps between levels, in python | EAMxx dycore and SHOC |
 | Restart | provider checkpoint files | EAMxx restart files |
 | Coagulation, rainout | no | yes |
 | Gas uptake, particle water exchange | yes | no (water only in the optics) |
@@ -69,7 +69,8 @@ mass and a water mass. Options and defaults are in `DEFAULTS` at the top of
 `particula_aerosol.py`. Each step it
 
 1. moves the particles with the host wind and `omega` (midpoint rule, 5 s
-   substeps), plus a random walk in pressure driven by SHOC's eddy diffusivity;
+   substeps), and between levels at random, with the probabilities of an implicit
+   diffusion step with SHOC's eddy diffusivity;
 2. if `gas_a` and `gas_b` are set, converts A to B at a fixed rate and condenses
    B, which is treated as non-volatile, on the particles. Each cell loses gas in
    proportion to the time particles spent in it;
@@ -100,10 +101,13 @@ written here.
   320 per mg with 8, 32 and 128 particles per cell. The first three are means of 5
   members, the last is one run. Liquid water path differs by less than 2%. Compare with the
   `ccn_uniform_*` cases before interpreting droplet numbers.
-- Part of that excess is not noise. A background that starts uniform drifts to
-  about 15 to 20% more CCN near 800 hPa, whatever the number of particles. The
-  cause is not known. The interpolated wind is not exactly mass conserving, and
-  particles do not see the large-scale subsidence.
+- The droplet numbers above were made with an earlier mixing scheme, a random walk with
+  a drift term. It piled particles up where the eddy diffusivity drops sharply, such as
+  cloud top. In the CASS case a uniform background drifted to 15 to 20% more CCN near
+  800 hPa, and in DYCOMS-II RF02 to 35% more at cloud top. With the winds off and the
+  RF02 diffusivity, the current scheme keeps the background uniform to within sampling
+  noise. The full cases have not been rerun with it, so a contribution from the
+  interpolated wind, which is not exactly mass conserving, is not excluded.
 
 ## Build and run
 

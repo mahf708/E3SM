@@ -202,3 +202,31 @@ def test_options_given_as_strings_by_cime(cache):
     assert prov.o["particles_per_cell"] == 4 and prov.o["number_per_kg"] == 5.0e7
     with pytest.raises(ValueError):
         make(cache, water="no thanks")
+
+
+def test_mixing_keeps_a_uniform_tracer_uniform_where_k_jumps(cache):
+    # K as at a stratocumulus top: none in the upper half, strong below
+    kh = np.where(np.arange(NLEV) < NLEV // 2, 1.0e-3, 30.0)
+    prov = make(cache, release_p_top=0.0, particles_per_cell=200, substep_seconds=50.0, water=False)
+    f = host(kh=kh)
+    for _ in range(100):
+        prov.step("t", 100.0, f)
+    P = prov.particles
+    k = pa.find_level(f["p_int"], np.zeros(P["p"].size, int), P["p"])
+    q = np.bincount(k, minlength=NLEV) / (NX * NY * 200)  # levels have equal mass
+    assert np.abs(q - 1).max() < 5 / np.sqrt(NX * NY * 200)
+
+
+def test_level_jumps_match_implicit_diffusion():
+    p_int = np.array([[100.0, 300.0, 400.0, 900.0, 1000.0]])
+    ki = np.array([[0.0, 50.0, 2.0, 400.0, 0.0]])
+    dp, dt, n = np.diff(p_int[0]), 30.0, 4
+    cdf = pa.level_jumps(p_int, ki, dt).reshape(n, n) - np.arange(n)[:, None]
+    prob = np.diff(cdf, axis=1, prepend=0.0)
+    np.testing.assert_allclose(prob.sum(1), 1.0)
+    np.testing.assert_allclose(dp @ prob, dp)  # uniform stays uniform
+    q0 = np.array([1.0, 0.0, 2.0, 5.0])
+    q1 = (q0 * dp) @ prob / dp
+    fl = np.zeros(n + 1)
+    fl[1:-1] = ki[0, 1:-1] * np.diff(q1) / (0.5 * (dp[1:] + dp[:-1]))
+    np.testing.assert_allclose(q1 - q0, dt * np.diff(fl) / dp, atol=1e-12)
