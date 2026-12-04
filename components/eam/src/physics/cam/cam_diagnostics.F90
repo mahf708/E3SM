@@ -1441,7 +1441,7 @@ end subroutine diag_conv_tend_ini
 !
 ! Vertically integrated vapor kinetic energy
 !
-    ftem4(:ncol,:) = ((state%u(:ncol,:)**2 * state%q(:ncol,:,1)**2 + 
+    ftem4(:ncol,:) = ((state%u(:ncol,:)**2 * state%q(:ncol,:,1)**2 + &
                        state%v(:ncol,:)**2 * state%q(:ncol,:,1)**2) * state%pdel(:ncol,:) * rga * 0.5)
     do k=2,pver
        ftem4(:ncol,1) = ftem4(:ncol,1) + ftem4(:ncol,k)
