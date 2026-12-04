@@ -199,6 +199,23 @@ def test_scavenging_equals_p3_droplet_loss(cf, one):
             cf * share, rel=1e-9)
 
 
+def test_scavenging_efficiency_scales_the_number_removed():
+    lost = {}
+    for eff in (None, 1.0, 0.25, 1.3):
+        f = fake_fields(qc=3e-4)
+        f["cldfrac_liq"][:] = 0.6
+        qc = f["transported_species"]["qc"][0].copy()
+        opts = {"coagulation": "false", "radiation": "false"}
+        if eff is not None:
+            opts["scavenging_efficiency"] = str(eff)
+        ps.create_provider({}, opts).step("t", 100.0, f)
+        lost[eff] = f["aer_dn_scav"].copy()
+        assert np.array_equal(qc, f["transported_species"]["qc"][0])
+    assert np.array_equal(lost[None], lost[1.0]) and (lost[1.0] < 0).all()
+    assert np.allclose(lost[0.25], 0.25 * lost[1.0], rtol=1e-9)
+    assert np.allclose(lost[1.3], 1.3 * lost[1.0], rtol=1e-9)
+
+
 def test_scavenging_never_removes_more_than_the_cloudy_part():
     f = fake_fields(qc=2e-3)
     f["cldfrac_liq"][:] = 0.3

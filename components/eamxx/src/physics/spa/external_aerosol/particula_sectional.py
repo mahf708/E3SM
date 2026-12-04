@@ -73,6 +73,9 @@ DEFAULTS = dict(
     updraft_min=0.1,         # floor of the standard deviation of w [m/s]
     coagulation=True,
     scavenging=True,
+    scavenging_efficiency=1.0,  # times the number removed with the rain; the
+                             # rain itself is unchanged. 1: number in
+                             # proportion to cloud mass, as P3 does
     radiation=True,          # False: aerosol optical depths are zero
     rh_max=0.99,             # cap on RH used for hygroscopic growth
     physprops="/global/cfs/cdirs/e3sm/inputdata/atm/cam/physprops/"
@@ -448,7 +451,8 @@ class Provider:
             rate = self.rain_rate(fields, nccn, rho, cf)
             # P3 takes one explicit step and cannot remove more than the cloud
             # holds; only the aerosol of the cloudy part of the cell is lost.
-            num = num * (1 - active * cf * np.minimum(rate * dt, 1.0))
+            lost = np.minimum(rate * dt * o["scavenging_efficiency"], 1.0)
+            num = num * (1 - active * cf * lost)
             nccn = ordered_sum(active * num)
         after_scav = ordered_sum(num)
 

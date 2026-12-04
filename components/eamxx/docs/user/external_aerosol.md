@@ -63,3 +63,10 @@ different rate than the cloud water: `rain_fraction_one` (same value as
 `p3::set_cld_frac_r_to_one`) and the KK2000 constants. Set
 `p3::extra_p3_diags=true` and compare `aer_dn_scav` with `qc2qr_autoconv` and
 `qc2qr_accret` to check a new configuration.
+
+Like P3, the provider removes activated particles in proportion to the cloud
+water that turns into rain. Rain collects large drops faster than small ones,
+so collection alone takes fewer particles than that, while mergers between
+cloud drops, which P3's KK2000 option leaves out, take more.
+`scavenging_efficiency` (default 1) multiplies the number removed, not the rain,
+to test how much this matters.
