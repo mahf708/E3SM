@@ -60,6 +60,13 @@ FME_ROF_TAPE=${FME_ROF_TAPE:-1}
 # = 65 2-d fields). Set FALSE to reproduce the 0101/0201 eam.h0 field list
 # exactly (the 0301 member does this so its h0 matches the earlier members).
 FME_EAM_PRES_LEVELS=${FME_EAM_PRES_LEVELS:-TRUE}
+# Integrated vapor kinetic energy, IVKE = 1/2 * sum_k q^2 (u^2 + v^2) dp/g
+# (kg/s2, cam_diagnostics.F90). TRUE adds 'IVKE' to the FME tape as a
+# 6-hourly instantaneous value, like the other column-state fields, and its
+# 5-day mean to the h1 tape when that tape is on. It cannot be rebuilt offline
+# from the coarsened layers, so it has to be written online. FALSE (the
+# default) leaves the field lists of the earlier members unchanged.
+FME_EAM_IVKE=${FME_EAM_IVKE:-FALSE}
 # Optional 5-day-mean EAM tape (0301 eam.h1), written as tape FME_EAM_TAPE+1
 # (tape 2 in STANDALONE mode). Every field is averaged (avgflag 'A') over
 # nhtfrq=-FME_EAM_H1_HOURS windows, with the same horiz remap as the FME tape.
@@ -432,6 +439,14 @@ else
 FME_EAM_PRES_NL=""
 FME_EAM_PRES_FINCL=""
 fi
+if [ "${FME_EAM_IVKE^^}" = "TRUE" ]; then
+FME_EAM_IVKE_FINCL="          'IVKE',
+"
+FME_EAM_IVKE_H1=",'IVKE'"
+else
+FME_EAM_IVKE_FINCL=""
+FME_EAM_IVKE_H1=""
+fi
 
 cat >> user_nl_eam << EOF
 
@@ -485,7 +500,7 @@ fincl${FME_EAM_TAPE} = 'SOLIN:A', 'PHIS',
           'U_0','U_1','U_2','U_3','U_4','U_5','U_6','U_7',
           'V_0','V_1','V_2','V_3','V_4','V_5','V_6','V_7',
           'Q_0','Q_1','Q_2','Q_3','Q_4','Q_5','Q_6','Q_7',
-${FME_EAM_PRES_FINCL}          'Tat2m', 'STWat2m','Qat2m',
+${FME_EAM_PRES_FINCL}${FME_EAM_IVKE_FINCL}          'Tat2m', 'STWat2m','Qat2m',
           'Uat10m', 'Vat10m',
           'TREFHT', 'QREFHT',
           'FLUT:A', 'FLNT:A', 'FSNTOA:A', 'FSUTOA:A',
@@ -529,7 +544,7 @@ fincl${FME_EAM_H1_TAPE} = 'TAUX','TAUY','FSDS','FSNS','FLDS','FLUS',
           'Tat2m','Qat2m','Uat10m','Vat10m',
           'T_7','Q_7','U_7','V_7',
           'TBOT','QBOT','UBOT','VBOT','ZBOT','PBOT',
-          'VMAGGUST'
+          'VMAGGUST'${FME_EAM_IVKE_H1}
 horiz_remap_file(${FME_EAM_H1_TAPE}) = '${EAM_MAP}'
 EOF
 fi

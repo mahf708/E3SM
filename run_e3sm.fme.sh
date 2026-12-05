@@ -69,6 +69,9 @@ readonly PROJECT="${PROJECT:-E3SMinput}"
 #               coupled historical member 0301 (1940-2064, SSP2-4.5 after
 #               2014), 0201's code/namelists/PE layout plus the 0301 output
 #               spec; PILOT=TRUE runs only the 1940-1941 pilot leg
+#   WCYCL20TR-0301-IVKE
+#               0301 plus the IVKE diagnostic, branched from the member's
+#               aigo_cpl run at FME_START_YEAR (default 1990) for 30 yr
 #   WCYCL1850   fully coupled piControl -- the original SamudrACE 100-yr tape
 #
 # Usage:
@@ -76,6 +79,8 @@ readonly PROJECT="${PROJECT:-E3SMinput}"
 #   FME_EXP=WCYCL20TR ./run_e3sm.fme.sh
 #   FME_EXP=WCYCL20TR-0301 PILOT=TRUE ./run_e3sm.fme.sh       # 2-yr pilot
 #   FME_EXP=WCYCL20TR-0301 FME_MEMBER=0151 FME_JOB_PRIORITY=-100 PILOT=TRUE ./run_e3sm.fme.sh
+#   MACHINE=compy PROJECT=e3sm PSCRATCH=/compyfs/$USER/e3sm_scratch CODE_ROOT=$PWD \
+#     FME_EXP=WCYCL20TR-0301-IVKE ./run_e3sm.fme.sh
 #   FME_EXP=F2010-PI STOP_N=1 RESUBMIT=0 ./run_e3sm.fme.sh      # 1-yr shakeout
 #   FME_EXP=F2010-PD STOP_OPTION=ndays STOP_N=10 RESUBMIT=0 ./run_e3sm.fme.sh
 readonly FME_EXP="${FME_EXP:-F2010-PD}"
@@ -233,6 +238,44 @@ case "${FME_EXP^^}" in
     fi
     ;;
 
+  WCYCL20TR-0301-IVKE)
+    # 0301 (or another FME_MEMBER) with the IVKE diagnostic added, branched
+    # from the member's own aigo_cpl run rather than its CMIP6 parent, so it
+    # starts from that run's state at FME_START_YEAR-01-01 (one of its
+    # 5-yearly Jan 1 sets) with every 0301 namelist and output setting.
+    # IVKE is a diagnostic only, so the model state follows the parent's
+    # trajectory (bit for bit only on the parent's machine and compiler).
+    #
+    # Default length: 1990-01-01 .. 2019-12-31 = 30 yr = 6 legs of 5 yr. The
+    # chain stops at 2015-01-01 (RESUBMIT=4), where the SSP2-4.5 block must
+    # be appended before the last leg, as in 0301. ivke_supervisor.sh in
+    # the launch-script folder does that and resubmits.
+    #
+    # The parent set is staged by hand into RUN_REFDIR (default below, on
+    # compy). Compy has no tuned WCYCL layout for this grid, so custom-60
+    # follows anvil's 50-node "M" entry scaled to 40-core nodes: ATM/CPL on
+    # nodes 0-44, ICE under them on 0-26, LND/ROF on 27-44, OCN alone on 45-59.
+    exp_member="${FME_MEMBER:-0301}"
+    exp_start_year="${FME_START_YEAR:-1990}"
+    exp_compset="WCYCL20TR"
+    exp_case_base="v3.LR.historical_${exp_member}.aigo_cpl.ivke"
+    exp_start_type="branch"
+    exp_refcase="v3.LR.historical_${exp_member}.aigo_cpl"
+    exp_refdate="${exp_start_year}-01-01"
+    exp_refdir="${SCRATCH_PARENT_ROOT:-/compyfs/${USER}/e3sm_scratch/E3SMv3/parents}/${exp_refcase}/rest/${exp_refdate}-00000"
+    exp_stop_n="5"
+    exp_resubmit="4"
+    exp_rest_n="5"
+    exp_walltime="48:00:00"
+    exp_pelayout="custom-60"
+    exp_pe_tasks="CPL:1800:0 ATM:1800:0 ICE:1080:0 LND:720:1080 ROF:720:1080 OCN:600:1800"
+    exp_xmlchange_run="ATM_NCPL=48,LND_NCPL=48,OCN_NCPL=48,ROF_NCPL=8"
+    exp_extra_user_nl="hist0301_user_nl"
+    export FME_EAM_PRES_LEVELS="${FME_EAM_PRES_LEVELS:-FALSE}"
+    export FME_EAM_H1_ENABLE="${FME_EAM_H1_ENABLE:-TRUE}"
+    export FME_EAM_IVKE="${FME_EAM_IVKE:-TRUE}"
+    ;;
+
   WCYCL1850)
     # The original SamudrACE tape: 5-yr segments x 20 = 100 yr piControl,
     # branched from a spun-up piControl restart (a cold start would discard
@@ -251,7 +294,7 @@ case "${FME_EXP^^}" in
 
   *)
     echo "ERROR: unknown FME_EXP '${FME_EXP}'."
-    echo "       Known presets: F2010-PD, F2010-PI, F20TR, WCYCL20TR, WCYCL20TR-0301, WCYCL1850"
+    echo "       Known presets: F2010-PD, F2010-PI, F20TR, WCYCL20TR, WCYCL20TR-0301, WCYCL20TR-0301-IVKE, WCYCL1850"
     echo "       Add a branch to the case statement in ${0##*/} for a new one."
     exit 5
     ;;
