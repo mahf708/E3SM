@@ -71,7 +71,7 @@ readonly PROJECT="${PROJECT:-E3SMinput}"
 #               spec; PILOT=TRUE runs only the 1940-1941 pilot leg
 #   WCYCL20TR-0301-IVKE
 #               0301 plus the IVKE diagnostic, branched from the member's
-#               aigo_cpl run at FME_START_YEAR (default 1990) for 30 yr
+#               aigo_cpl run at FME_START_YEAR (default 1995) for 30 yr
 #   WCYCL1850   fully coupled piControl -- the original SamudrACE 100-yr tape
 #
 # Usage:
@@ -246,17 +246,19 @@ case "${FME_EXP^^}" in
     # IVKE is a diagnostic only, so the model state follows the parent's
     # trajectory (bit for bit only on the parent's machine and compiler).
     #
-    # Default length: 1990-01-01 .. 2019-12-31 = 30 yr = 6 legs of 5 yr. The
-    # chain stops at 2015-01-01 (RESUBMIT=4), where the SSP2-4.5 block must
-    # be appended before the last leg, as in 0301. ivke_supervisor.sh in
-    # the launch-script folder does that and resubmits.
+    # Default length: 1995-01-01 .. 2024-12-31 = 30 yr = 6 legs of 5 yr, so it
+    # covers 1999-2020. The chain stops at 2015-01-01 (RESUBMIT computed
+    # below), where the SSP2-4.5 block must be appended before the later
+    # legs, as in 0301. ivke_supervisor.sh in the launch-script folder does
+    # that and resubmits. FME_START_YEAR must be a multiple of 5 before 2015
+    # (the parent's Jan 1 sets are 5-yearly).
     #
     # The parent set is staged by hand into RUN_REFDIR (default below, on
     # compy). Compy has no tuned WCYCL layout for this grid, so custom-60
     # follows anvil's 50-node "M" entry scaled to 40-core nodes: ATM/CPL on
     # nodes 0-44, ICE under them on 0-26, LND/ROF on 27-44, OCN alone on 45-59.
     exp_member="${FME_MEMBER:-0301}"
-    exp_start_year="${FME_START_YEAR:-1990}"
+    exp_start_year="${FME_START_YEAR:-1995}"
     exp_compset="WCYCL20TR"
     exp_case_base="v3.LR.historical_${exp_member}.aigo_cpl.ivke"
     exp_start_type="branch"
@@ -264,7 +266,7 @@ case "${FME_EXP^^}" in
     exp_refdate="${exp_start_year}-01-01"
     exp_refdir="${SCRATCH_PARENT_ROOT:-/compyfs/${USER}/e3sm_scratch/E3SMv3/parents}/${exp_refcase}/rest/${exp_refdate}-00000"
     exp_stop_n="5"
-    exp_resubmit="4"
+    exp_resubmit="$(( (2015 - exp_start_year) / 5 - 1 ))"
     exp_rest_n="5"
     exp_walltime="48:00:00"
     exp_pelayout="custom-60"
