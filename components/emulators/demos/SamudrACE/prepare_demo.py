@@ -25,7 +25,7 @@ from fme.coupled.data_loading.batch_data import CoupledBatchData, CoupledPrognos
 from fme.coupled.inference.evaluator import load_stepper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "config"))
-from create_emulator_config_files import (
+from emulator_config_api import (
     CoupledField,
     CouplingPlan,
     EmulatorConfig,

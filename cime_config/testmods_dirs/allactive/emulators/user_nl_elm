@@ -1,0 +1,2 @@
+ flanduse_timeseries = '${DIN_LOC_ROOT}/lnd/clm2/surfdata_map/landuse.timeseries_0.5x0.5_hist_simyr1850-2015_c240308.nc'
+ check_dynpft_consistency = .false.

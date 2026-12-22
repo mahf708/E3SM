@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+
+<definitions_variables>
+
+  <entry id="COMP_ICE">
+    <type>char</type>
+    <valid_values>emulatorice</valid_values>
+    <default_value>emulatorice</default_value>
+    <group>case_comp</group>
+    <file>env_case.xml</file>
+    <desc>Name of sea-ice component</desc>
+  </entry>
+
+  <entry id="EMULATORICE_SKIN">
+    <type>char</type>
+    <valid_values>energy_balance,prescribed</valid_values>
+    <default_value>energy_balance</default_value>
+    <group>run_component_emulatorice</group>
+    <file>env_run.xml</file>
+    <desc>Skin temperature of the ice the ocean emulator predicts: from the surface energy balance
+      (conduction through snow and ice from the ocean at freezing), or dice's seasonal 260 +- 10 K.</desc>
+  </entry>
+
+  <description>
+    <desc compset="_EMULATORICE">EMULATORICE: the sea ice an emulated ocean predicts, with dice's surface physics</desc>
+  </description>
+
+</definitions_variables>

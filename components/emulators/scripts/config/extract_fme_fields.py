@@ -5,7 +5,7 @@ Run this in an environment with fme installed:
     python extract_fme_fields.py checkpoint.tar -o fields.yaml
 
 Pass the field list to `emulator_config_from_field_list` in
-create_emulator_config_files.py, which needs neither fme nor torch.
+emulator_config_api.py, which needs neither fme nor torch.
 
 Inputs and outputs keep the order of the model's `in_names` and `out_names`.
 Don't use the stepper's `input_names` and `output_names` instead: they are built

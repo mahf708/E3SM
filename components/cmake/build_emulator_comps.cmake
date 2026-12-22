@@ -36,10 +36,10 @@ function(build_emulator_comps)
   include(${_EMULATOR_BUILD_COMPS_DIR}/common_setup.cmake)
 
   # ---------------------------------------------------------------------------
-  # The case uses the Python virtual environment its emulators' Python models
-  # require (EMULATOR_PYTHON_VENV, passed by the components' buildlib_cmake).
-  # The embedded interpreter is built against that environment's Python so the
-  # two always match.
+  # Python backend. The case names the virtual environment its emulators'
+  # Python models run in (EMULATOR_PYTHON_VENV, passed by the components'
+  # buildlib_cmake); the embedded interpreter is built against that
+  # environment's Python, so the two always match.
   # ---------------------------------------------------------------------------
   if(EMULATOR_PYTHON_VENV AND NOT EMULATOR_PYTHON_VENV STREQUAL "UNSET")
     if(NOT EXISTS ${EMULATOR_PYTHON_VENV}/bin/python)
@@ -53,9 +53,9 @@ function(build_emulator_comps)
   endif()
 
   # ---------------------------------------------------------------------------
-  # E3SM finds MOAB only for the MOAB driver (USE_MOAB); with the MCT driver,
-  # use the machine's MOAB_ROOT, which config_machines.xml sets on the
-  # supported machines.
+  # MOAB. The coupler API's MOAB exchange links it. E3SM finds MOAB only for
+  # the MOAB driver (USE_MOAB); with the MCT driver, use the machine's
+  # MOAB_ROOT, which config_machines.xml sets on the supported machines.
   # ---------------------------------------------------------------------------
   if(NOT TARGET MOAB)
     if(NOT MOAB_FOUND)
@@ -97,30 +97,19 @@ function(build_emulator_comps)
   # ---------------------------------------------------------------------------
   set(EMULATOR_COMPS_BUILT TRUE CACHE INTERNAL "Emulator components were built")
   set(EMULATOR_COMMON_LIB emulator_common CACHE INTERNAL "Common emulator library")
-  set(EMULATOR_DRIVER_LIB emulator_driver CACHE INTERNAL "Emulator driver library")
-
-  if(TARGET emulatoratm)
-    set(EMULATORATM_LIB emulatoratm CACHE INTERNAL "EMULATORATM component shim library")
-  endif()
-
-  if(TARGET emulatorocn)
-    set(EMULATOROCN_LIB emulatorocn CACHE INTERNAL "EMULATOROCN component shim library")
-  endif()
 
   # ---------------------------------------------------------------------------
-  # Component aliases.
-  #
-  # These aliases satisfy E3SM's expected component target names. They should be
-  # thin integration shims; emulator behavior itself should come from runtime
-  # configuration and the emulator factory.
+  # Component aliases: build_model.cmake links each component class by its
+  # class name, so each emulated component's library stands in for that class.
   # ---------------------------------------------------------------------------
-  if("emulatoratm" IN_LIST _EMULATOR_COMP_NAMES AND TARGET emulatoratm)
-    add_library(atm ALIAS emulatoratm)
-  endif()
-
-  if("emulatorocn" IN_LIST _EMULATOR_COMP_NAMES AND TARGET emulatorocn)
-    add_library(ocn ALIAS emulatorocn)
-  endif()
+  foreach(_comp IN LISTS _EMULATOR_COMP_NAMES)
+    string(REGEX REPLACE "^emulator" "" _class ${_comp})
+    if(NOT TARGET ${_comp})
+      message(FATAL_ERROR "The case selects ${_comp}, but the emulator package "
+                          "defines no ${_comp} target")
+    endif()
+    add_library(${_class} ALIAS ${_comp})
+  endforeach()
 
   # ---------------------------------------------------------------------------
   # Export emulator component names so the normal component build can skip them.

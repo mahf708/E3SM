@@ -494,8 +494,14 @@
       <directive> --gpus-per-task=1</directive>
       <directive> --gpu-bind=map_gpu:0,1,2,3</directive>
     </directives>
-    <directives compiler="gnu">
+    <directives COMPSET="!.*EMULATOR.*" compiler="gnu">
       <directive> -G 0</directive>
+    </directives>
+    <!-- Emulated components run their ML models on the GPUs (rank 0's device
+         for a global emulator), whatever the CPU compiler of the rest -->
+    <directives COMPSET=".*EMULATOR.*" compiler="gnu">
+      <directive> --gpus-per-node=4</directive>
+      <directive> --gpu-bind=none</directive>
     </directives>
     <directives compiler="nvidia">
       <directive> -G 0</directive>

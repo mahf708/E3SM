@@ -181,6 +181,7 @@
     <default_value>constant</default_value>
     <values>
       <value compset="_EAM.*_ELM"     >diagnostic</value>
+      <value compset="_EMULATORATM.*_ELM">diagnostic</value>
       <value compset="_ELM.*_BGC%BDRD">diagnostic</value>
       <value compset="_ELM.*_BGC%BPRP">prognostic</value>
       <value compset="_ELM.*_BGC%LNDATM">prognostic</value>
