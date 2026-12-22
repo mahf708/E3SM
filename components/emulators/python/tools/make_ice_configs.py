@@ -33,7 +33,7 @@ def main(argv=None):
         options["python_home"] = a.python_home
     ice = EmulatorConfig(name=a.name, model=Model(backend="python", path="", options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
-    cpl7 = EmulatorConfig(name="cpl7", model=Model(backend="stub"), dimensions=column, inputs=outputs, outputs=inputs)
+    cpl7 = EmulatorConfig(name="ext", model=Model(backend="stub"), dimensions=column, inputs=outputs, outputs=inputs)
     a.outdir.mkdir(parents=True, exist_ok=True)
     ice.write(a.outdir / "emulator_config.yaml")
     CouplingPlan(fields=[

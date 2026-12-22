@@ -138,7 +138,7 @@ def write_configs(
     ]
 
     cpl7 = EmulatorConfig(
-        name="cpl7",
+        name="ext",
         model=Model(backend="stub"),
         dimensions=[],
         inputs=[*atmosphere_prognostic, *ocean_prognostic, *other_outputs],

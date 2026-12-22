@@ -76,7 +76,7 @@ def main(argv=None):
         options["replay"] = a.replay
     atm = EmulatorConfig(name=a.name, model=Model(backend="python", path=a.checkpoint, options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
-    cpl7 = EmulatorConfig(name="cpl7", model=Model(backend="stub"), dimensions=column,
+    cpl7 = EmulatorConfig(name="ext", model=Model(backend="stub"), dimensions=column,
                           inputs=outputs, outputs=inputs)
     a.outdir.mkdir(parents=True, exist_ok=True)
     atm.write(a.outdir / "emulator_config.yaml")
