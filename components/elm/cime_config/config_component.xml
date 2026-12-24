@@ -207,6 +207,11 @@
   <entry id="ELM_NAMELIST_OPTS">
     <type>char</type>
     <default_value></default_value>
+    <values>
+      <!-- Emulated atmospheres were trained on E3SMv3, whose ELM used spherical snow grains (the default until
+           2025-04); the newer hexagonal-plate default makes Antarctic snow too bright under ACE (and under replay). -->
+      <value compset="_EMULATORATM.*_ELM">snow_shape='sphere'</value>
+    </values>
     <group>run_component_elm</group>
     <file>env_run.xml</file>
     <desc>ELM-specific namelist settings for -namelist option in the ELM
