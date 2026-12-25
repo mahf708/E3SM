@@ -2,12 +2,14 @@
 
 The dry size distribution is carried by EAMxx as one number tracer (#/kg) per
 size bin, so the host does transport, SHOC mixing and restart. Particula
-supplies the Brownian coagulation kernel, the kappa-Koehler activation
-diameter, the humidified radius and the Mie optics.
+supplies coagulation, activation in updrafts, the kappa-Koehler activation
+diameter, the humidified radius and the Mie optics. Coagulation and activation
+come from particula.host, which takes all cells of a rank in one call. It
+is only on a fork of Particula so far (commit in README.md).
 
 One call to ``step`` does, for every cell, in this order:
-  1. coagulation (Particula kernel on dry sizes; fixed-pivot gain that
-     conserves number and mass, except that the last bin conserves mass only)
+  1. coagulation on dry sizes (conserves mass; a merger removes one particle,
+     except in the last bin, which conserves mass only)
   2. in-cloud (nucleation) scavenging: the cloudy part of the cell loses its
      activated aerosol at the rate at which P3 is about to turn that cloud
      water into rain (KK2000, same cloud and rain fractions, same dry basis)
@@ -22,6 +24,9 @@ Not included: resuspension by evaporating rain, below-cloud scavenging, dry
 deposition, surface sources, condensational growth, collection of unactivated
 particles by droplets. With the default activation=fixed, ``nccn`` is linear in
 the number and the supersaturation cannot respond to scavenging.
+With activation=updraft, a parcel is lifted in each of four updrafts per cloudy
+cell. That is far dearer than the coagulation of a cell: with 5% of the cells
+cloudy, it took more time than coagulation in all of them.
 The optics count all particles, including those inside cloud droplets. The
 aerosol is a single internally-mixed, fully soluble material (default:
 ammonium sulfate).
@@ -39,8 +44,7 @@ import sys
 
 import netCDF4
 import numpy as np
-from particula.dynamics.coagulation.brownian_kernel import (
-    get_brownian_kernel_via_system_state)
+from particula.host import activate, brownian_kernel, coagulate
 from particula.optics import get_cross_sections, get_mie_efficiencies
 from particula.optics.humidity import hydrate_index, subsaturated_growth
 from particula.particles.properties.kappa_kohler import (
@@ -148,69 +152,6 @@ class Bins:
         return np.clip((hi - np.log(r_crit)) / (hi - lo), 0.0, 1.0)
 
 
-class Coagulation:
-    """Particula Brownian kernel on a (T, ln p) table + fixed-pivot gain."""
-
-    def __init__(self, bins, nt=13, np_=13):
-        self.bins = bins
-        self.t = np.linspace(180.0, 330.0, nt)
-        self.lnp = np.linspace(np.log(1.0e4), np.log(1.1e5), np_)
-        self.table = np.array([[
-            get_brownian_kernel_via_system_state(
-                bins.radius, bins.mass, t, float(np.exp(lp)))
-            for lp in self.lnp] for t in self.t])
-        m, n = bins.mass, bins.n
-        # gain weight w[i,j,k]: particles put in bin i per (j,k) collision.
-        w = np.zeros((n, n, n))
-        for j in range(n):
-            for k in range(n):
-                v = m[j] + m[k]
-                if v >= m[-1]:
-                    w[-1, j, k] = v / m[-1]      # conserve mass at the top
-                    continue
-                i = np.searchsorted(m, v, side="right") - 1
-                w[i, j, k] = (m[i + 1] - v) / (m[i + 1] - m[i])
-                w[i + 1, j, k] = 1.0 - w[i, j, k]
-        self.gains = [(i, j, k, 0.5 * w[i, j, k])
-                      for i, j, k in zip(*np.nonzero(w))]
-
-    def kernel(self, temp, pres):
-        """Kernel [m3/s], shape (n, n, ncell)."""
-        x = np.clip((temp - self.t[0]) / (self.t[1] - self.t[0]),
-                    0, len(self.t) - 1.000001)
-        y = np.clip((np.log(pres) - self.lnp[0]) / (self.lnp[1] - self.lnp[0]),
-                    0, len(self.lnp) - 1.000001)
-        i, j = x.astype(int), y.astype(int)
-        fx, fy = (x - i)[:, None, None], (y - j)[:, None, None]
-        tab = self.table
-        k = ((1 - fx) * ((1 - fy) * tab[i, j] + fy * tab[i, j + 1])
-             + fx * ((1 - fy) * tab[i + 1, j] + fy * tab[i + 1, j + 1]))
-        return np.moveaxis(k, 0, -1)
-
-    def rates(self, num, temp, pres, rho):
-        """Gain and loss of number [#/kg/s] for num (bin, cell) [#/kg]."""
-        pairs = self.kernel(temp, pres) * num[:, None] * num[None, :] * rho
-        loss = ordered_sum(np.swapaxes(pairs, 0, 1))
-        gain = np.zeros_like(loss)
-        for i, j, k, weight in self.gains:
-            gain[i] += weight * pairs[j, k]
-        return gain, loss
-
-    def tendency(self, num, temp, pres, rho):
-        gain, loss = self.rates(num, temp, pres, rho)
-        return gain - loss
-
-    def step(self, num, temp, pres, rho, dt):
-        """Explicit step. Where a bin would go negative, all rates of that
-        cell are scaled down together, so that mass is still conserved."""
-        gain, loss = self.rates(num, temp, pres, rho)
-        scale = np.ones_like(temp)
-        for n_bin, loss_bin in zip(num, loss):
-            big = dt * loss_bin > n_bin
-            scale[big] = np.minimum(scale[big], n_bin[big] / (dt * loss_bin[big]))
-        return np.maximum(num + dt * scale * (gain - loss), 0.0)
-
-
 class Optics:
     """Per-particle wet cross sections on a (bin, RH, band) table."""
 
@@ -276,75 +217,17 @@ def critical_radius(kappa, supersaturation, temp):
         kappa, 1.0 + supersaturation, kelvin_diameter)
 
 
-class UpdraftActivation:
-    """Peak supersaturation of an adiabatic updraft, for number per bin.
-
-    At the peak, cooling makes vapor available as fast as the activated
-    droplets take it up: alpha w = gamma dql/dt. Droplet sizes at the peak come
-    from r dr/dt = G S with Twomey's (1959) bound on the integral of S, as in
-    Nenes and Seinfeld (2003, JGR), starting from the equilibrium size at 100%
-    relative humidity. The peak is found by bisection. The active fraction is a mean
+def updraft_activation(bins, kappa, num, sigma_w, temp, pres, rho, n_w=4):
+    """Active fraction (bin, cell) and peak supersaturation (cell), each a mean
     over `n_w` equally likely updrafts of the positive half of a normal
     distribution of w. A fixed supersaturation cannot respond to the aerosol;
-    here fewer particles give a higher peak, which activates smaller ones.
-
-    Against a parcel model that grows every droplet (18 cases, w of 0.06 to 1 m/s,
-    accumulation mode of 6 to 98 per cm3, 24 bins), the peak is within 18% and the
-    activated number within 15% as long as the peak is below 0.8%. Above that, when
-    few large particles are left and w is high, the number is 5 to 84% too high.
-    """
-    S_MIN, S_MAX = 1.0e-5, 0.05
-
-    def __init__(self, bins, kappa, n_w=4, accommodation=1.0):
-        self.bins, self.kappa, self.acc = bins, kappa, accommodation
-        self.w = ndtri(0.5 + 0.5 * (np.arange(n_w) + 0.5) / n_w)
-
-    def coefficients(self, temp, pres):
-        """alpha [1/m], gamma [1], growth coefficient G [m2/s], Kelvin a [m]"""
-        lv, cp, rho_w = 2.501e6 - 2370.0 * (temp - 273.15), 1004.64, 998.0
-        tc = temp - 273.15
-        es = 611.21 * np.exp((18.678 - tc / 234.5) * (tc / (257.14 + tc)))
-        alpha = GRAV * lv / (cp * RV * temp**2) - GRAV / (RD * temp)
-        gamma = pres * RV / (RD * es) + lv**2 / (cp * RV * temp**2)
-        diff = 2.11e-5 * (temp / 273.15)**1.94 * (101325.0 / pres)
-        # Non-continuum correction averaged over droplets of 0.2 to 5 um
-        b = 2 * diff / self.acc * np.sqrt(2 * np.pi / (RV * temp))
-        diff = diff * (1 - b / 4.8e-6 * np.log((5e-6 + b) / (0.2e-6 + b)))
-        cond = 1e-3 * (4.39 + 0.071 * temp)
-        growth = 1 / (rho_w * RV * temp / (es * diff)
-                      + rho_w * lv / (cond * temp) * (lv / (RV * temp) - 1))
-        return alpha, gamma, growth, 2 * 0.072 / (RV * rho_w * temp)
-
-    def peak(self, num, w, temp, pres):
-        """Peak supersaturation for number num (bin, cell) [#/kg] and w (cell)."""
-        alpha, gamma, growth, a = self.coefficients(temp, pres)
-        r3 = self.bins.radius[:, None]**3
-        s_bin2 = 4 * a**3 / (27 * self.kappa * r3)   # critical S of each bin
-        start2 = self.kappa * r3 / a                 # r^2 at 100% RH
-        need = alpha * w / (gamma * 4 * np.pi * 998.0 * growth)
-        lo = np.full(temp.shape, np.log(self.S_MIN))
-        hi = np.full(temp.shape, np.log(self.S_MAX))
-        for _ in range(24):
-            mid = 0.5 * (lo + hi)
-            s = np.exp(mid)
-            r_crit = np.cbrt(4 * a**3 / (27 * self.kappa * s**2))
-            r_drop = np.sqrt(start2 + growth / (alpha * w)
-                             * np.maximum(s**2 - s_bin2, 0.0))
-            uptake = s * ordered_sum(
-                num * self.bins.fraction_above(r_crit) * r_drop)
-            lo, hi = (np.where(uptake < need, mid, lo),
-                      np.where(uptake < need, hi, mid))
-        return np.exp(0.5 * (lo + hi))
-
-    def active(self, num, sigma_w, temp, pres):
-        """Active fraction (bin, cell) and mean peak supersaturation (cell)."""
-        frac, peak = np.zeros_like(num), np.zeros_like(temp)
-        for x in self.w:
-            s = self.peak(num, x * sigma_w, temp, pres)
-            frac += self.bins.fraction_above(
-                critical_radius(self.kappa, s, temp)) / self.w.size
-            peak += s / self.w.size
-        return frac, peak
+    here fewer particles give a higher peak, which activates smaller ones."""
+    frac, peak = np.zeros_like(num), np.zeros_like(temp)
+    for x in ndtri(0.5 + 0.5 * (np.arange(n_w) + 0.5) / n_w):
+        f, s = activate(num, bins.edges, kappa, temp, pres, rho, x * sigma_w)
+        frac += f / n_w
+        peak += s / n_w
+    return frac, peak
 
 
 def relative_humidity(temp, pres, qv):
@@ -366,12 +249,9 @@ class Provider:
         o = self.opts
         self.names = names
         self.bins = Bins(len(names), o["r_min"], o["r_max"], o["dry_density"])
-        self.coag = Coagulation(self.bins) if o["coagulation"] else None
         self.optics = Optics(self.bins, o) if o["radiation"] else None
         if o["activation"] not in ("fixed", "updraft"):
             raise ValueError("activation must be 'fixed' or 'updraft'")
-        self.updraft = (UpdraftActivation(self.bins, o["kappa"])
-                        if o["activation"] == "updraft" else None)
         if self.rank == 0:
             print(f"[particula_sectional] {len(names)} bins, dry radius "
                   f"{o['r_min']:.2e}-{o['r_max']:.2e} m, options {o}",
@@ -432,19 +312,21 @@ class Provider:
         num = np.maximum(num, 0.0)
 
         before = ordered_sum(num)
-        if self.coag is not None:
-            num = self.coag.step(num, temp, pres, rho, dt)
+        if o["coagulation"]:
+            kernel = brownian_kernel(bins.radius, bins.mass, temp, pres)
+            num = coagulate(num, bins.mass, kernel, rho, dt)
         after_coag = ordered_sum(num)
 
         active = bins.fraction_above(
             critical_radius(o["kappa"], o["supersaturation"], temp))
         smax = np.full(temp.shape, o["supersaturation"])
-        if self.updraft is not None:
+        if o["activation"] == "updraft":
             c = np.asarray(fields["cldfrac_liq"]).ravel() > 1.0e-4
             if c.any():
                 sigma = self.cloud_updraft(fields, shape)
-                active[:, c], smax[c] = self.updraft.active(
-                    num[:, c], sigma[c], temp[c], pres[c])
+                active[:, c], smax[c] = updraft_activation(
+                    bins, o["kappa"], num[:, c], sigma[c], temp[c], pres[c],
+                    rho[c])
         nccn = ordered_sum(active * num)
         if o["scavenging"]:
             cf = np.clip(np.asarray(fields["cldfrac_liq"]).ravel(), 0, 1)

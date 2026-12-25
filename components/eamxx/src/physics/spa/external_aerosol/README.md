@@ -117,10 +117,13 @@ Particula, `mpi4py` (built with the same MPI as EAMxx), `pybind11`, `scipy` and
 `netCDF4`. CMake may pick up another python for pybind11 even when
 `Python_EXECUTABLE` is set. `PYBIND11_FINDPYTHON=ON` prevents that:
 
+`particula_sectional.py` uses `particula.host`, which is not in a Particula
+release or in uncscode/particula yet, so the commit below is on a fork.
+
 ```bash
 python3.12 -m venv py && . py/bin/activate
 MPICC=$(which mpicc) pip install --no-binary mpi4py mpi4py scipy pybind11 netCDF4 \
-  matplotlib pyyaml pytest "git+https://github.com/uncscode/particula@d852d6921b"
+  matplotlib pyyaml pytest "git+https://github.com/mahf708/particula@79bf1b662a4e38f1a306093b38f41b888cc56b99"
 
 cmake -C <machine file> -DEAMXX_ENABLE_PYTHON=ON -DPython_EXECUTABLE=$PWD/py/bin/python \
   -DPYBIND11_FINDPYTHON=ON -DPython_ROOT_DIR=$PWD/py -DPython_FIND_VIRTUALENV=ONLY \

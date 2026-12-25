@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import particula_sectional as ps
+from particula.host import activate
 
 DENS = ps.DEFAULTS["dry_density"]
 HAVE_OPTICS = os.path.exists(ps.DEFAULTS["physprops"])
@@ -69,27 +70,24 @@ def test_ccn_matches_analytic_lognormal(s, n):
     assert got == pytest.approx(exact, rel=0.05)
 
 
-def test_coagulation_conserves_mass_and_loses_number():
-    b = make_bins()
-    c = ps.Coagulation(b)
-    num = b.lognormal(ps.RF02_MODES)[:, None] * 1e6 / 1.2
-    d = c.tendency(num, np.array([285.0]), np.array([9e4]), np.array([1.1]))
-    assert abs(b.mass @ d)[0] < 1e-12 * (b.mass @ np.abs(d))[0]
-    # number loss = half the total collision rate (to the tiny overflow of the
-    # last bin, where mass is conserved at the expense of number)
-    k = c.kernel(np.array([285.0]), np.array([9e4]))[..., 0]
-    n = num[:, 0]
-    assert d.sum() == pytest.approx(-0.5 * 1.1 * n @ k @ n, rel=1e-8)
-
-
-def test_kernel_table_matches_particula():
+def test_coagulation_in_the_provider():
+    """Against Smoluchowski's equation with Particula's one-cell kernel."""
     from particula.dynamics.coagulation.brownian_kernel import (
         get_brownian_kernel_via_system_state as direct)
-    b = make_bins()
-    c = ps.Coagulation(b)
-    for t, p in ((218.3, 2.1e4), (271.7, 6.6e4), (289.1, 9.7e4)):
-        k = c.kernel(np.array([t]), np.array([p]))[..., 0]
-        assert np.allclose(k, direct(b.radius, b.mass, t, p), rtol=0.01)
+    f = fake_fields(scale=20.0)
+    f["T_mid"] -= np.arange(8) * 5.0
+    n0, m0 = total(f), total(f, make_bins().mass)
+    prov = ps.create_provider({}, {"radiation": "false"})
+    prov.step("t", 100.0, f)
+    assert np.allclose(total(f, prov.bins.mass), m0, rtol=1e-12)
+    n = 20.0 * prov.bins.lognormal(ps.RF02_MODES) * 1e6 / 1.2
+    for lev in range(8):
+        t, p = float(f["T_mid"][0, lev]), float(f["p_mid"][0, lev])
+        rho = p / (ps.RD * t * (1 + (ps.RV / ps.RD - 1) * 5e-3))
+        k = direct(prov.bins.radius, prov.bins.mass, t, p)
+        assert f["aer_dn_coag"][0, lev] == pytest.approx(
+            -0.5 * rho * (n @ k @ n) * 100.0, rel=2e-2)
+        assert total(f)[0, lev] < n0[0, lev]
 
 
 def test_options_from_strings_and_unknown_key():
@@ -226,33 +224,6 @@ def test_scavenging_never_removes_more_than_the_cloudy_part():
     assert np.allclose(f["aer_n12"], 0.7 * big, rtol=1e-12)
 
 
-@pytest.mark.parametrize("n", [12, 24])
-def test_coagulation_against_smoluchowski(n):
-    """Constant kernel K: N(t) = N0 / (1 + K N0 t / 2), at the model time step."""
-    b = make_bins(n)
-    c = ps.Coagulation(b)
-    c.kernel = lambda t, p: np.full((n, n, np.size(t)), 1e-14)
-    num = b.lognormal(ps.RF02_MODES)[:, None] * 1e6
-    n0, m0 = num.sum(), (b.mass @ num)[0]
-    steps = int(round(1.0 / (1e-14 * n0) / 100.0))
-    t, p, rho = np.array([285.0]), np.array([9e4]), np.array([1.0])
-    for _ in range(steps):
-        num = c.step(num, t, p, rho, 100.0)
-    exact = 1 / (1 + 1e-14 * n0 * steps * 100.0 / 2)
-    assert num.sum() / n0 == pytest.approx(exact, rel=1e-3)
-    assert (b.mass @ num)[0] == pytest.approx(m0, rel=1e-10)
-
-
-def test_long_coagulation_step_conserves_mass():
-    b = make_bins()
-    num = np.zeros((12, 1))
-    num[0] = 1e13
-    out = ps.Coagulation(b).step(num, np.array([285.0]), np.array([9e4]),
-                                 np.array([1.1]), 300.0)
-    assert (out >= 0).all() and out.sum() < num.sum()
-    assert (b.mass @ out)[0] == pytest.approx((b.mass @ num)[0], rel=1e-12)
-
-
 def test_bins_are_ordered_by_number_not_by_name():
     f = fake_fields()
     g = {re_name(k): v.copy() if hasattr(v, "copy") else v
@@ -277,25 +248,33 @@ def test_humidity_is_relative_to_liquid_below_freezing():
     assert rh[0] == pytest.approx(w / es, rel=5e-3)
 
 
-@pytest.mark.skipif(not HAVE_OPTICS, reason="physprops file not available")
-def test_result_does_not_depend_on_columns_per_rank():
+@pytest.mark.parametrize("opts", [
+    pytest.param({}, marks=pytest.mark.skipif(
+        not HAVE_OPTICS, reason="physprops file not available")),
+    {"radiation": "false"},
+    {"radiation": "false", "activation": "updraft"}])
+@pytest.mark.parametrize("width", [1, 7])
+def test_result_does_not_depend_on_columns_per_rank(opts, width):
     rng = np.random.default_rng(0)
-    big = fake_fields(ncol=40, nlev=73, qc=3e-4)
+    big = fake_fields(ncol=22, nlev=73, qc=3e-4)
     for k, v in big.items():
         if k.startswith("aer_n") and k[5:].isdigit():
             v *= rng.uniform(0.2, 3, v.shape)
     big["T_mid"] += rng.uniform(-30, 10, big["T_mid"].shape)
-    big["cldfrac_liq"][:] = rng.uniform(0, 1, big["T_mid"].shape)
+    big["cldfrac_liq"][:] = np.maximum(rng.uniform(-1, 1, big["T_mid"].shape), 0)
+    big["aer_smax"] = np.full(big["T_mid"].shape, np.nan)
+    big["transported_species"]["tke"] = (
+        rng.uniform(0, 1, big["T_mid"].shape), "", "", "")
     parts = []
-    for i in range(0, 40, 7):
-        sub = {k: v[i:i + 7].copy() for k, v in big.items()
+    for i in range(0, 22, width):
+        sub = {k: v[i:i + width].copy() for k, v in big.items()
                if k != "transported_species"}
         sub["transported_species"] = {
-            k: (v[0][i:i + 7].copy(),) + v[1:]
+            k: (v[0][i:i + width].copy(),) + v[1:]
             for k, v in big["transported_species"].items()}
         parts.append(sub)
     for x in [big] + parts:
-        ps.create_provider({}, {}).step("t", 100.0, x)
+        ps.create_provider({}, opts).step("t", 100.0, x)
     for k in big:
         if k != "transported_species":
             assert np.array_equal(big[k], np.concatenate([q[k] for q in parts])), k
@@ -304,7 +283,7 @@ def test_result_does_not_depend_on_columns_per_rank():
 def parcel_peak(modes, w, temp=284.0, pres=95000.0, n=80):
     """Peak supersaturation of a rising parcel, integrating T, p and the radius
     of every droplet class (number per cm3 of air in modes). Shares no growth or
-    cooling formula with UpdraftActivation."""
+    code with particula.host.activate."""
     from scipy.integrate import solve_ivp
     kappa, rv, rd_air, cp, lv = 0.61, 461.5, 287.04, 1004.64, 2.475e6
     e = np.geomspace(8e-9, 1.0e-6, n + 1)
@@ -354,22 +333,22 @@ def parcel_peak(modes, w, temp=284.0, pres=95000.0, n=80):
 
 @pytest.mark.parametrize("w", [0.1, 0.3, 1.0])
 @pytest.mark.parametrize("scale", [1.0, 0.3, 0.1])
-def test_updraft_activation_against_parcel_model(w, scale):
+def test_activation_against_parcel_model(w, scale):
     modes = [(125.0, 0.011e-6, 1.2), (65.0 * scale, 0.06e-6, 1.7)]
     s_ref, n_ref = parcel_peak(modes, w)
     b = make_bins(24)
     t, p = np.array([284.0]), np.array([95000.0])
-    num = b.lognormal(modes)[:, None] * 1e6 / (p / (287.04 * t))
-    s = ps.UpdraftActivation(b, 0.61).peak(num, w, t, p)
-    n = (b.fraction_above(ps.critical_radius(0.61, s, t)) * b.lognormal(modes)[:, None]).sum()
+    num = b.lognormal(modes)[:, None] * 1e6           # per m3, so rho is 1
+    frac, s = activate(num, b.edges, 0.61, t, p, 1.0, w)
+    n = (frac * num).sum() / 1e6
     print(f"w {w} scale {scale}: S {100 * s[0]:.3f}% ref {100 * s_ref:.3f}%, N {n:.1f} ref {n_ref:.1f}")
-    assert s[0] == pytest.approx(s_ref, rel=0.2)
+    assert s[0] == pytest.approx(s_ref, rel=0.05)
     if s_ref < 0.008:
-        assert n == pytest.approx(n_ref, rel=0.15)
+        assert n == pytest.approx(n_ref, rel=0.05)
     else:
-        # The peak reaches the steep edge of the narrow Aitken mode: number is too
-        # high, so the scheme overstates how much small particles make up for a loss
-        assert 0.95 * n_ref < n < 1.5 * n_ref
+        # The peak reaches the steep edge of the narrow Aitken mode, where a few
+        # percent in the peak or in the bin width moves the number by much more
+        assert 0.95 * n_ref < n < 1.3 * n_ref
 
 
 def test_updraft_activation_in_the_provider():
@@ -388,5 +367,5 @@ def test_updraft_activation_in_the_provider():
     assert np.all(few[1]["aer_smax"][1:] > 1.2 * few[0]["aer_smax"][1:])
     assert np.all(few[1]["nccn"][1:] > 0.1 * few[0]["nccn"][1:])
     with pytest.raises(ValueError):
-        ps.create_provider({}, {"activation": "maybe"}).step("t", 1.0, fake_fields())
+        ps.create_provider({}, {"activation": "maybe", "radiation": "false"}).step("t", 1.0, fake_fields())
     assert fixed.opts["activation"] == "fixed"
