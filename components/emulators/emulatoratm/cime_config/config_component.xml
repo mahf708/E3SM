@@ -1,0 +1,119 @@
+<?xml version="1.0"?>
+
+<definitions_variables>
+
+  <entry id="COMP_ATM">
+    <type>char</type>
+    <valid_values>emulatoratm</valid_values>
+    <default_value>emulatoratm</default_value>
+    <group>case_comp</group>
+    <file>env_case.xml</file>
+    <desc>Name of atmospheric component</desc>
+  </entry>
+
+  <entry id="EMULATORATM_CHECKPOINT">
+    <type>char</type>
+    <default_value>$EMULATOR_CHECKPOINT_DIR/atm-S-blend-full-pc2/training_checkpoints/ema_ckpt_0027.tar</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>fme training checkpoint of the atmosphere (ACE). Default: P1 (ACE-WS20, epoch 27).</desc>
+  </entry>
+
+  <entry id="EMULATORATM_IC_FILE">
+    <type>char</type>
+    <default_value>$EMULATOR_MEMBER_DIR/v3.LR.historical_0101.aigo.eam.h0.{year}-{month}.nc</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>File with the atmosphere's initial condition at RUN_STARTDATE/START_TOD
+      on its grid (an eam.h0 file of the training stream). {year} and {month}
+      are replaced by the start date's.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_CO2_FILE">
+    <type>char</type>
+    <default_value>$EMULATOR_DATA_DIR/co2vmr_v3.LR.historical_0101.nc</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>co2vmr(time), mol/mol: the atmosphere's CO2 input, also exported to the
+      land as Sa_co2diag/Sa_co2prog.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_AEROSOL_FILES">
+    <type>char</type>
+    <default_value>$DIN_LOC_ROOT/atm/cam/chem/trop_mozart_aero/aero/aerosoldep_WACCM.ensmean_monthly_hist_1849-2015_0.9x1.25_CMIP6_c180926.nc:$DIN_LOC_ROOT/atm/cam/chem/trop_mozart_aero/aero/aerodep_clm_SSP245_b.e21.BWSSP245cmip6.f09_g17.CMIP6-SSP2-4.5-WACCM.001_2014-2101_monthly_0.9x1.25_c190401.nc</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Colon-separated monthly aerosol deposition files (datm presaero variables) the
+      atmosphere exports to the surface, since ACE predicts none. Empty: no deposition.
+      Default: CMIP6 historical, then SSP2-4.5 (the training member's scenario after 2015).</desc>
+  </entry>
+
+  <entry id="EMULATORATM_SURFACE_LAYER">
+    <type>char</type>
+    <valid_values>near_surface,lowest_level</valid_values>
+    <default_value>near_surface</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Which atmospheric state the surface sees: ACE's 2 m / 10 m diagnostics at
+      EMULATORATM_REFERENCE_HEIGHT with pbot = PS, or its lowest layer at its mid-height.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_REFERENCE_HEIGHT">
+    <type>real</type>
+    <default_value>10.0</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Height (m) the near-surface state is reported at (Sa_z).</desc>
+  </entry>
+
+  <entry id="EMULATORATM_LAND_TS">
+    <type>char</type>
+    <valid_values>coupler,self</valid_values>
+    <default_value>coupler</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Experiment switch: TS over land from the land model (coupler), or the atmosphere's own (self),
+      which breaks the land-atmosphere feedback while still forcing the land.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_SW_PARTITION">
+    <type>char</type>
+    <valid_values>datm,erbs</valid_values>
+    <default_value>datm</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>How the atmosphere's total downward shortwave is split into the coupler's four bands: datm's fixed
+      fractions, or direct/diffuse from the clearness index (Erbs et al. 1982).</desc>
+  </entry>
+
+  <entry id="EMULATORATM_REPLAY">
+    <type>char</type>
+    <default_value></default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Diagnostic. If set, an eam.h0 file pattern ({year}, {month}): the component replays E3SM's own 6-hourly
+      atmosphere instead of stepping ACE, through the same surface exports, so a run isolates ACE's forcing.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_DEVICE">
+    <type>char</type>
+    <valid_values>,cuda,cpu</valid_values>
+    <default_value></default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Inference device; empty picks cuda when the root rank has a GPU.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_SEED">
+    <type>integer</type>
+    <default_value>0</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Seed of the atmosphere's noise (it is a stochastic model).</desc>
+  </entry>
+
+  <description>
+    <desc compset="_EMULATORATM">EMULATORATM: machine-learned atmosphere (fme/ACE) through the emulator coupling API</desc>
+  </description>
+
+</definitions_variables>

@@ -444,6 +444,12 @@
       <env name="NETCDF_PATH">$ENV{CRAY_NETCDF_HDF5PARALLEL_PREFIX}</env>
       <env name="PNETCDF_PATH">$ENV{CRAY_PARALLEL_NETCDF_PREFIX}</env>
     </environment_variables>
+    <!-- A CPU-compiler build does not link MPICH's GPU transport layer (GTL), so
+         GPU-aware MPI must stay off even when the job holds GPUs (emulated
+         components run their models on them) and the submitting shell exports it -->
+    <environment_variables compiler="gnu">
+      <env name="MPICH_GPU_SUPPORT_ENABLED">0</env>
+    </environment_variables>
     <environment_variables compiler="gnugpu">
       <env name="MPICH_GPU_SUPPORT_ENABLED">1</env>
     </environment_variables>
