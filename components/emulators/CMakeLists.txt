@@ -61,7 +61,10 @@ set(EKAT_ENABLE_MPI OFF CACHE BOOL "" FORCE) # unexpected: ekat is not parsing m
 # out. Otherwise, e.g. a standalone checkout of this directory, download the
 # same commit. FETCHCONTENT_SOURCE_DIR_EKAT makes FetchContent use a local
 # source tree instead of downloading.
-set(EMULATOR_EKAT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../externals/ekat"
+# On maint-3.0 the externals/ekat submodule predates EKAT 2 (whose Core + YAML
+# layout this component needs), so download the pinned commit unless a source
+# tree is given explicitly.
+set(EMULATOR_EKAT_SOURCE_DIR ""
     CACHE PATH "EKAT source tree to build instead of downloading EKAT")
 if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_EKAT
    AND EXISTS "${EMULATOR_EKAT_SOURCE_DIR}/CMakeLists.txt")
