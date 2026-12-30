@@ -124,6 +124,15 @@
     <desc>Inference device; empty picks cuda when the root rank has a GPU.</desc>
   </entry>
 
+  <entry id="EMULATORATM_MONTHLY_MEANS">
+    <type>logical</type>
+    <valid_values>TRUE,FALSE</valid_values>
+    <default_value>TRUE</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Write monthly means of every network output to $CASE.emulatoratm.hm.YYYY-MM.nc in the run directory.</desc>
+  </entry>
+
   <entry id="EMULATORATM_SEED">
     <type>integer</type>
     <default_value>0</default_value>

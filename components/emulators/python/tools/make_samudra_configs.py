@@ -38,6 +38,7 @@ def main(argv=None):
     p.add_argument("--coupling-dt", default="1800")
     p.add_argument("--input-interval", default="ending", choices=("ending", "starting"))
     p.add_argument("--forcing-source", default="coupler", choices=("coupler", "atmosphere"))
+    p.add_argument("--monthly-means", default="", help="file name prefix of monthly means of all outputs")
     p.add_argument("--freezing-excess-ramp", default="", help="start,end (K) of the release's sea-ice ramp")
     p.add_argument("--name", default="ocn")
     p.add_argument("--diagnostics", nargs="*", default=[],
@@ -60,6 +61,7 @@ def main(argv=None):
         "forcing_source": a.forcing_source,
     }
     for key, value in (("static_file", a.static_file), ("freezing_excess_ramp", a.freezing_excess_ramp),
+                       ("monthly_means", a.monthly_means),
                        ("device", a.device), ("python_home", a.python_home)):
         if value:
             options[key] = value

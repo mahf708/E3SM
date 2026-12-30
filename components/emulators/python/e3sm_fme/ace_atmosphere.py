@@ -31,6 +31,7 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
   fractions           ``training`` (default): the land/ocean split of coastal cells is the one ACE was trained with
                       (LANDFRAC of the initial condition), and the coupler gives the ice's share of the ocean part;
                       ``coupler``: the coupler's own fractions
+  monthly_means       file name prefix: write monthly means of all ACE outputs to <prefix>.YYYY-MM.nc (see monthly.py)
   forcing_file        an eam.h0 pattern with {year} and {month}: read SOLIN and CO2 from it, as fme's data loader does,
                       instead of computing the insolation and interpolating co2_file. For checks against fme.
   sw_partition        ``datm`` (default): datm's fixed shortwave bands; ``erbs``: direct/diffuse from the clearness
@@ -125,6 +126,8 @@ class AceAtmosphere:
         self.fractions = str(opts.get("fractions", "training"))
         if self.fractions not in ("training", "coupler"):
             raise ValueError(f"fractions must be training or coupler, not {self.fractions!r}")
+        self.monthly_prefix = str(opts.get("monthly_means", "") or "")
+        self.monthly = None
         self.forcing_file = str(opts.get("forcing_file", "") or "")
         self.surface_options = SurfaceOptions(layer=str(opts.get("surface_layer", "near_surface")),
                                               reference_height=float(opts.get("reference_height", 10.0)),
@@ -250,6 +253,7 @@ class AceAtmosphere:
             "diagnostics": getattr(self, "diagnostics", None),
             "stepper_state": None if self.stepper_state is None else self.stepper_state.to_state_dict(),
             "n_steps": self.n_steps,
+            "monthly": None if self.monthly is None else self.monthly.state(),
             "rng_cpu": torch.get_rng_state(),
             "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
         }
@@ -275,6 +279,9 @@ class AceAtmosphere:
             self.stepper_state = StepperState.from_state_dict({k: v.cpu() for k, v in self.stepper_state.items()})
             if self.stepper_state.corrector_state is not None:
                 self.stepper_state = self.stepper_state.to_device()
+        if self.monthly_prefix:
+            self.monthly = self._new_monthly()
+            self.monthly.restore(state.get("monthly"))
         torch.set_rng_state(state["rng_cpu"].cpu())
         if state["rng_cuda"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all([s.cpu() for s in state["rng_cuda"]])
@@ -407,6 +414,16 @@ class AceAtmosphere:
         self.recent_fluxes = {k: v for k, v in self.recent_fluxes.items() if k >= t - ACE_DT - 1e-6}
         self.recent_fluxes[t] = self.fluxes
         self.n_steps += 1
+        if self.monthly_prefix:
+            if self.monthly is None:
+                self.monthly = self._new_monthly()
+            # TS and the fractions as ACE was given them: its own TS is not what the coupled system has over land
+            self.monthly.add(t, out | {k: coupled[k] for k in COUPLED_INPUTS} | {"SOLIN": self.solin_toa})
+
+    def _new_monthly(self):
+        from .monthly import MonthlyMeans
+
+        return MonthlyMeans(self.monthly_prefix, self.lat2d[:, 0], ACE_DT)
 
     def step(self, state: dict, forcing_now: dict, forcing_next: dict) -> dict:
         """One fme step, exactly as ``Stepper.predict_generator`` does it. Arrays are (nlat, nlon) numpy."""

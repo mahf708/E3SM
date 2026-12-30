@@ -77,6 +77,8 @@ def buildnml(case, caseroot, compname):
     forcing_file = case.get_value("EMULATORATM_FORCING_FILE")
     if forcing_file:
         cmd += ["--forcing-file", forcing_file]
+    if case.get_value("EMULATORATM_MONTHLY_MEANS"):
+        cmd += ["--monthly-means", f"{case.get_value('CASE')}.emulatoratm.hm"]
     device = case.get_value("EMULATORATM_DEVICE")
     if device:
         cmd += ["--device", device]

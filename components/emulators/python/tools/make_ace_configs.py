@@ -40,6 +40,7 @@ def main(argv=None):
     p.add_argument("--surface-layer", default="near_surface", choices=("near_surface", "lowest_level"))
     p.add_argument("--reference-height", default="10")
     p.add_argument("--fractions", default="training", choices=("training", "coupler"))
+    p.add_argument("--monthly-means", default="", help="file name prefix of monthly means of all outputs")
     p.add_argument("--land-ts", default="coupler", choices=("coupler", "self", "fme"))
     p.add_argument("--forcing-file", default="", help="eam.h0 pattern to read SOLIN and CO2 from (checks against fme)")
     p.add_argument("--sw-partition", default="datm", choices=("datm", "erbs"))
@@ -75,6 +76,8 @@ def main(argv=None):
     options["land_ts"] = a.land_ts
     options["fractions"] = a.fractions
     options["sw_partition"] = a.sw_partition
+    if a.monthly_means:
+        options["monthly_means"] = a.monthly_means
     if a.replay:
         options["replay"] = a.replay
     if a.forcing_file:

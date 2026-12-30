@@ -75,6 +75,7 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
   freezing_excess_ramp ``start,end`` (K): cap the sea-ice fraction at 1 up to ``start`` above the freezing point of the
                       surface salinity, 0 from ``end``, linear between: an inference setting of the SamudrACE release
                       (2,8) that the checkpoint's own corrector does not carry. Empty (default): the checkpoint's.
+  monthly_means       file name prefix: write monthly means of all Samudra outputs to <prefix>.YYYY-MM.nc
   use_ema             ``true`` (default) to use the EMA weights
   device              ``cuda`` (default if available) or ``cpu``
   seed                seed of fme's per-rollout random state, which drives the stochastic network (default 0)
@@ -246,6 +247,11 @@ class SamudraOcean:
         self.last_forcing: dict[str, np.ndarray] = {}
         self.n_steps = 0
         self.step_seconds: list[float] = []
+        self.monthly = None
+        if opts.get("monthly_means"):
+            from .monthly import MonthlyMeans
+
+            self.monthly = MonthlyMeans(str(opts["monthly_means"]), self.latitudes()[:, 0], OCEAN_DT)
         self._set_exports()
         shared.register("ocn", self)  # the sea ice emulator reports this model's ice
 
@@ -490,6 +496,9 @@ class SamudraOcean:
         self.state = {n: result.output[n] for n in self.prognostic_names}
         self.n_steps += 1
         self._set_exports()
+        if self.monthly is not None:  # this state is held until the next step
+            fields = {n: self.state_numpy(n) for n in self.prognostic_names} | {n: forcing[n] for n in ("hfds",) if n in forcing}
+            self.monthly.add(self.window_start + OCEAN_DT, fields)
         return self.state
 
     # ---------------------------------------------------------------- exports
@@ -551,6 +560,7 @@ class SamudraOcean:
             "last_forcing": {n: a.copy() for n, a in self.last_forcing.items()},
             "state": {n: v.detach().cpu().clone() for n, v in self.state.items()},
             "stepper_state": None if self.stepper_state is None else self.stepper_state.to_state_dict(),
+            "monthly": None if self.monthly is None else self.monthly.state(),
             "torch_rng": torch.get_rng_state(),
             "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
         }
@@ -578,6 +588,8 @@ class SamudraOcean:
         self.last_forcing = {n: np.asarray(a) for n, a in p["last_forcing"].items()}
         self.state = {n: v.to(self.device) for n, v in p["state"].items()}
         self.stepper_state = None if p["stepper_state"] is None else StepperState.from_state_dict(p["stepper_state"])
+        if self.monthly is not None:
+            self.monthly.restore(p.get("monthly"))
         torch.set_rng_state(p["torch_rng"])
         if p["cuda_rng"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all(p["cuda_rng"])

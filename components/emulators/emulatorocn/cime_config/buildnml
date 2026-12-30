@@ -50,6 +50,8 @@ def buildnml(case, caseroot, compname):
     ramp = case.get_value("EMULATOROCN_FREEZING_EXCESS_RAMP")
     if ramp:
         cmd += ["--freezing-excess-ramp", ramp]
+    if case.get_value("EMULATOROCN_MONTHLY_MEANS"):
+        cmd += ["--monthly-means", f"{case.get_value('CASE')}.emulatorocn.hm"]
     device = case.get_value("EMULATOROCN_DEVICE")
     if device:
         cmd += ["--device", device]
