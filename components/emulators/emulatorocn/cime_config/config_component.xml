@@ -54,6 +54,16 @@
     <desc>Seed of the ocean's noise (it is a stochastic model).</desc>
   </entry>
 
+  <entry id="EMULATOROCN_FREEZING_EXCESS_RAMP">
+    <type>char</type>
+    <default_value>2.0,8.0</default_value>
+    <group>run_component_emulatorocn</group>
+    <file>env_run.xml</file>
+    <desc>start,end in K: after each ocean step the sea-ice fraction is capped at 1 up to start above the freezing
+      point of the surface salinity and at 0 from end, linearly between. An inference setting of the SamudrACE
+      release (configs/inference.yaml) that the checkpoint does not carry. Empty: the checkpoint's own corrector.</desc>
+  </entry>
+
   <entry id="EMULATOROCN_FORCING_SOURCE">
     <type>char</type>
     <valid_values>coupler,atmosphere</valid_values>

@@ -39,7 +39,9 @@ def main(argv=None):
     p.add_argument("--aerosol-files", default="", help="colon-separated prescribed aerosol deposition files")
     p.add_argument("--surface-layer", default="near_surface", choices=("near_surface", "lowest_level"))
     p.add_argument("--reference-height", default="10")
-    p.add_argument("--land-ts", default="coupler", choices=("coupler", "self"))
+    p.add_argument("--fractions", default="training", choices=("training", "coupler"))
+    p.add_argument("--land-ts", default="coupler", choices=("coupler", "self", "fme"))
+    p.add_argument("--forcing-file", default="", help="eam.h0 pattern to read SOLIN and CO2 from (checks against fme)")
     p.add_argument("--sw-partition", default="datm", choices=("datm", "erbs"))
     p.add_argument("--replay", default="", help="E3SM eam.h0 file pattern ({year}, {month}): replay it instead of "
                    "stepping ACE (diagnostic: the same coupling forced by E3SM's own atmosphere)")
@@ -71,9 +73,12 @@ def main(argv=None):
     options["surface_layer"] = a.surface_layer
     options["reference_height"] = a.reference_height
     options["land_ts"] = a.land_ts
+    options["fractions"] = a.fractions
     options["sw_partition"] = a.sw_partition
     if a.replay:
         options["replay"] = a.replay
+    if a.forcing_file:
+        options["forcing_file"] = a.forcing_file
     atm = EmulatorConfig(name=a.name, model=Model(backend="python", path=a.checkpoint, options=options),
                          dimensions=column, inputs=inputs, outputs=outputs)
     cpl7 = EmulatorConfig(name="ext", model=Model(backend="stub"), dimensions=column,

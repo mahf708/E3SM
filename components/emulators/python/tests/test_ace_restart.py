@@ -27,7 +27,7 @@ def drive(model, calls):
     out = []
     for c in calls:
         ts = model.ic["TS"] if model.state_hi is None else model.state_hi["TS"]
-        x2a = {"Sx_t": ts.ravel().copy(), "Sf_lfrac": model.ic["LANDFRAC"].ravel(),
+        x2a = {"Sx_t": ts.ravel().copy(), "So_t": ts.ravel().copy(), "Sf_lfrac": model.ic["LANDFRAC"].ravel(),
                "Sf_ofrac": model.ic["OCNFRAC"].ravel(), "Sf_ifrac": model.ic["ICEFRAC"].ravel()}
         o = {n: np.zeros(ts.size) for n in names}
         model.set_time(*NoLeapTime.ymd_tod(model.start_seconds + c * model.coupling_dt))

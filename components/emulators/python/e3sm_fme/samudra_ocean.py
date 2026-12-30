@@ -72,6 +72,9 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
   start               ISO time of the IC, e.g. ``1995-01-01T00:00:00``; must be a 5-day window stamp
   coupling_dt         coupler interval, s (default 1800); must divide 432000
   input_interval      ``ending`` (default) or ``starting``: which interval a call's x2o fluxes describe (above)
+  freezing_excess_ramp ``start,end`` (K): cap the sea-ice fraction at 1 up to ``start`` above the freezing point of the
+                      surface salinity, 0 from ``end``, linear between: an inference setting of the SamudrACE release
+                      (2,8) that the checkpoint's own corrector does not carry. Empty (default): the checkpoint's.
   use_ema             ``true`` (default) to use the EMA weights
   device              ``cuda`` (default if available) or ``cpu``
   seed                seed of fme's per-rollout random state, which drives the stochastic network (default 0)
@@ -89,7 +92,7 @@ import time
 
 import numpy as np
 
-from . import shared
+from . import shared, trace
 
 from .ace_atmosphere import NoLeapTime, _as_bool, ymd_tod
 
@@ -220,7 +223,8 @@ class SamudraOcean:
             raise ValueError(f"forcing_source must be coupler or atmosphere, not {self.forcing_source!r}")
         self.n_atmosphere_samples = 0
         self.checkpoint = opts["checkpoint"]
-        self._load_stepper(self.checkpoint, _as_bool(opts.get("use_ema", "true")))
+        self._load_stepper(self.checkpoint, _as_bool(opts.get("use_ema", "true")),
+                           str(opts.get("freezing_excess_ramp", "") or ""))
         start = datetime.datetime.fromisoformat(opts["start"])
         self.start_seconds = NoLeapTime.seconds(*ymd_tod(start))
         if self.start_seconds % OCEAN_DT:
@@ -258,10 +262,27 @@ class SamudraOcean:
                                (NLAT, NLON))
 
     # ---------------------------------------------------------------- setup
-    def _load_stepper(self, path: str, use_ema: bool):
+    def _corrector_with_ramp(self, path: str, ramp: str):
+        """The checkpoint's corrector with the freezing ramp set (an fme override replaces the whole corrector)."""
+        import copy
+
+        from fme.ace.stepper.single_module import StepperOverrideConfig
+        from fme.core.registry.corrector import CorrectorSelector
+
+        state = self._torch.load(path, map_location="cpu", weights_only=False)["stepper"]
+        corrector = copy.deepcopy(state["config"]["step"]["config"]["corrector"])
+        ice = corrector["config"].get("sea_ice_fraction_correction")
+        if ice is None:
+            raise ValueError("freezing_excess_ramp: the checkpoint's corrector has no sea_ice_fraction_correction")
+        ice["freezing_excess_ramp"] = [float(x) for x in ramp.split(",")]
+        return StepperOverrideConfig(corrector=CorrectorSelector(type=corrector["type"], config=corrector["config"]))
+
+    def _load_stepper(self, path: str, use_ema: bool, ramp: str = ""):
         from fme.ace.stepper.single_module import load_stepper
 
-        self.stepper = load_stepper(path, use_ema_if_available=use_ema)
+        trace.install_from_environment()
+        override = self._corrector_with_ramp(path, ramp) if ramp else None
+        self.stepper = load_stepper(path, override, use_ema_if_available=use_ema)
         for m in self.stepper.modules:
             m.to(self.device).eval()
             for p in m.parameters():
@@ -383,30 +404,44 @@ class SamudraOcean:
             LOG.info("samudra: %d steps, %.3f s per step (mean)", len(self.step_seconds), np.mean(self.step_seconds))
 
     # ---------------------------------------------------------------- stepping
+    def _atmosphere_sample(self, lo: float) -> dict | None:
+        """The emulated atmosphere's own window-mean fluxes at ``lo``, if they are what forces this ocean."""
+        f = shared.get("atm").window_fluxes(lo) if self.forcing_source == "atmosphere" else None
+        if f is None:
+            return None
+        hfds = (f["FSNS"] + f["FLDS"] - f["FLUS"] - f["LHFLX"] - f["SHFLX"]
+                - 334000.0 * f["frozen_precipitation_rate"])  # fme config value
+        return {n: hfds if n == "hfds" else f[n] for n in self.forcing_names}
+
+    def close_window(self, ymd: int, tod: int) -> None:
+        """For the sea ice, which the driver runs just before the ocean: if this time ends the ocean's 5-day window and
+        the emulated atmosphere's fluxes complete it, take the step now, so that the new ice fraction reaches the
+        atmosphere together with the new SST. Otherwise the ice would be one coupling interval behind, which for ACE is
+        a whole 6 h step. The ocean's own call at this time then only exports."""
+        t = NoLeapTime.seconds(ymd, tod)
+        if (self.last_call is None or self.input_interval != "ending" or t <= self.last_call + 1e-6
+                or abs(t - (self.window_start + OCEAN_DT)) > 1e-6 or t - self.last_call > self.coupling_dt + 1e-6
+                or self._atmosphere_sample(self.last_call) is None):
+            return
+        self._accumulate(self.last_call, t, {})
+        self.last_call = t
+
     def _accumulate(self, lo: float, hi: float, inputs: dict):
         """Add the interval ``(lo, hi]`` (whole coupling intervals) to the window means; step on each close."""
         if hi <= self.window_start + 1e-6:
             return  # before the IC (the init call): nothing to integrate
         lo = max(lo, self.window_start)
-        missing = [n for n in X2O_FIELDS if n not in inputs]
-        if missing:
-            raise ValueError(f"x2o lacks {missing}")
-        x2o = {n: np.asarray(inputs[n], dtype=np.float64).reshape(NLAT, NLON) for n in X2O_FIELDS}
-        ice = shared.peek("ice") if self.cell_mean_forcing else None
-        surface = getattr(ice, "surface_for_ocean", None) if ice is not None else None
-        sample = forcing_sample(x2o, self.ice_fraction_floor, self.ocean_albedo, surface)
-        if self.forcing_source == "atmosphere":
-            atm = shared.get("atm")
-            f = atm.window_fluxes(lo)
-            if f is not None:
-                sample = dict(sample)
-                for n in self.forcing_names:
-                    if n == "hfds":
-                        sample[n] = (f["FSNS"] + f["FLDS"] - f["FLUS"] - f["LHFLX"] - f["SHFLX"]
-                                     - 334000.0 * f["frozen_precipitation_rate"])  # fme config value
-                    else:
-                        sample[n] = f[n]
-                self.n_atmosphere_samples += 1
+        sample = self._atmosphere_sample(lo)
+        if sample is not None:
+            self.n_atmosphere_samples += 1
+        else:
+            missing = [n for n in X2O_FIELDS if n not in inputs]
+            if missing:
+                raise ValueError(f"x2o lacks {missing}")
+            x2o = {n: np.asarray(inputs[n], dtype=np.float64).reshape(NLAT, NLON) for n in X2O_FIELDS}
+            ice = shared.peek("ice") if self.cell_mean_forcing else None
+            surface = getattr(ice, "surface_for_ocean", None) if ice is not None else None
+            sample = forcing_sample(x2o, self.ice_fraction_floor, self.ocean_albedo, surface)
         while lo < hi - 1e-6:
             close = self.window_start + OCEAN_DT
             seg = min(hi, close)

@@ -68,12 +68,32 @@
 
   <entry id="EMULATORATM_LAND_TS">
     <type>char</type>
-    <valid_values>coupler,self</valid_values>
+    <valid_values>coupler,self,fme</valid_values>
     <default_value>coupler</default_value>
     <group>run_component_emulatoratm</group>
     <file>env_run.xml</file>
     <desc>Experiment switch: TS over land from the land model (coupler), or the atmosphere's own (self),
-      which breaks the land-atmosphere feedback while still forcing the land.</desc>
+      which breaks the land-atmosphere feedback while still forcing the land. fme: only open water is
+      prescribed (from So_t); over land and sea ice ACE keeps its own TS, as in fme's own coupler.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_FRACTIONS">
+    <type>char</type>
+    <valid_values>training,coupler</valid_values>
+    <default_value>training</default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Surface fractions ACE reads. training: coastal cells are split between land and ocean as in ACE's training
+      data, and the coupler gives the sea ice's share of the ocean part. coupler: the coupler's own fractions.</desc>
+  </entry>
+
+  <entry id="EMULATORATM_FORCING_FILE">
+    <type>char</type>
+    <default_value></default_value>
+    <group>run_component_emulatoratm</group>
+    <file>env_run.xml</file>
+    <desc>Diagnostic. If set, an eam.h0 file pattern ({year}, {month}) to read ACE's insolation and CO2 from, as
+      fme's data loader does, instead of computing them. For checks against fme's own coupled inference.</desc>
   </entry>
 
   <entry id="EMULATORATM_SW_PARTITION">

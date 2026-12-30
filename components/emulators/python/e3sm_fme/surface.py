@@ -166,7 +166,12 @@ def surface_inputs_from_coupler(x2a: dict[str, np.ndarray], fallback_ts: np.ndar
 
     ``Sx_t`` is zero where no surface component has reported yet (the driver's first call, before any merge);
     there the emulator's own TS is kept, so the network never sees 0 K.
+
+    The land is what the ocean and ice leave of the cell, as the coupler's own surface temperature merge has it. With
+    the land on its own grid ``Sf_lfrac`` is the land grid's fraction mapped here instead, and the three then sum to
+    0.81 to 1.17 along coasts.
     """
     lfrac, ofrac, ifrac = (np.clip(x2a[k], 0.0, 1.0) for k in ("Sf_lfrac", "Sf_ofrac", "Sf_ifrac"))
+    lfrac = np.where(lfrac + ofrac + ifrac > 0.0, np.clip(1.0 - ofrac - ifrac, 0.0, 1.0), lfrac)
     ts = np.where(x2a["Sx_t"] > 100.0, x2a["Sx_t"], fallback_ts)
     return {"LANDFRAC": lfrac, "OCNFRAC": ofrac, "ICEFRAC": ifrac, "TS": ts}

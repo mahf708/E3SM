@@ -22,7 +22,8 @@ if mode == "prep":
     ncalls = int(sys.argv[4])
     bridge = AceAtmosphere(config["emulator"]["model"]["options"])
     ic = bridge.ic
-    x2a = {"Sx_t": ic["TS"].ravel(), "Sf_lfrac": ic["LANDFRAC"].ravel(), "Sf_ofrac": ic["OCNFRAC"].ravel(),
+    x2a = {"Sx_t": ic["TS"].ravel(), "So_t": ic["TS"].ravel(),
+           "Sf_lfrac": ic["LANDFRAC"].ravel(), "Sf_ofrac": ic["OCNFRAC"].ravel(),
            "Sf_ifrac": ic["ICEFRAC"].ravel()}
     d.mkdir(parents=True, exist_ok=True)
     for n in names_in:

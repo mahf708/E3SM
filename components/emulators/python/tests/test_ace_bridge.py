@@ -32,7 +32,8 @@ bridge_steps, swvdr_sum = [], np.zeros(ncol)
 t0 = bridge.start_seconds
 for call in range(n_steps * bridge.calls_per_step):
     ts = bridge.ic["TS"] if bridge.state_hi is None else bridge.state_hi["TS"]
-    x2a = {"Sx_t": ts.ravel().copy(), "Sf_lfrac": lfrac, "Sf_ofrac": ofrac, "Sf_ifrac": ifrac}
+    x2a = {"Sx_t": ts.ravel().copy(), "So_t": ts.ravel().copy(),
+           "Sf_lfrac": lfrac, "Sf_ofrac": ofrac, "Sf_ifrac": ifrac}
     bridge.set_time(*NoLeapTime.ymd_tod(t0 + call * bridge.coupling_dt))
     before = bridge.n_steps
     bridge.infer(x2a, outs)
@@ -50,7 +51,6 @@ assert err < 1e-6 * max(1.0, fsds0.max()), err
 
 # ---------------------------------------------------------------- fme reference
 ref = AceAtmosphere(opts)  # same weights, same seed reset in __init__
-torch.manual_seed(7)
 dev = ref.device
 
 
@@ -92,7 +92,8 @@ class NoOpt:
 
 ref_steps = []
 with torch.no_grad():
-    for result in ref.stepper.predict_generator(ic, forcing, n_steps, NoOpt(), labels=None):
+    for result in ref.stepper.predict_generator(ic, forcing, n_steps, NoOpt(), labels=None,
+                                                stepper_state=ref.stepper_state):
         ref_steps.append({k: v[0].double().cpu().numpy() for k, v in result.output.items()})
 
 worst = 0.0

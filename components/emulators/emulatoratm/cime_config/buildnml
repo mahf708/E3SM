@@ -69,10 +69,14 @@ def buildnml(case, caseroot, compname):
     cmd += ["--surface-layer", opt("EMULATORATM_SURFACE_LAYER", "near_surface"),
             "--reference-height", opt("EMULATORATM_REFERENCE_HEIGHT", "10.0"),
             "--land-ts", opt("EMULATORATM_LAND_TS", "coupler"),
+            "--fractions", opt("EMULATORATM_FRACTIONS", "training"),
             "--sw-partition", opt("EMULATORATM_SW_PARTITION", "datm")]
     replay = case.get_value("EMULATORATM_REPLAY")
     if replay:
         cmd += ["--replay", replay]
+    forcing_file = case.get_value("EMULATORATM_FORCING_FILE")
+    if forcing_file:
+        cmd += ["--forcing-file", forcing_file]
     device = case.get_value("EMULATORATM_DEVICE")
     if device:
         cmd += ["--device", device]

@@ -24,7 +24,15 @@ Options (all strings, from ``emulator_config.yaml`` ``model.options``):
   land_ts             ``coupler`` (default): TS over land is the land model's (x2a Sx_t); ``self``: over land ACE
                       keeps its own TS (blended by land fraction in coastal cells, where Sx_t is already a merge),
                       while the land is still forced by ACE. An experiment that breaks the land-atmosphere feedback
-                      to separate the land's response to ACE's forcing from the feedback through ACE.
+                      to separate the land's response to ACE's forcing from the feedback through ACE. ``fme``: over
+                      land and sea ice ACE keeps its own TS and only open water is prescribed, from the coupler's
+                      So_t: ``TS = OCNFRAC * So_t + (1 - OCNFRAC) * TS_ace``, the blend ACE was trained with and the
+                      one fme's own coupler applies.
+  fractions           ``training`` (default): the land/ocean split of coastal cells is the one ACE was trained with
+                      (LANDFRAC of the initial condition), and the coupler gives the ice's share of the ocean part;
+                      ``coupler``: the coupler's own fractions
+  forcing_file        an eam.h0 pattern with {year} and {month}: read SOLIN and CO2 from it, as fme's data loader does,
+                      instead of computing the insolation and interpolating co2_file. For checks against fme.
   sw_partition        ``datm`` (default): datm's fixed shortwave bands; ``erbs``: direct/diffuse from the clearness
                       index (see surface.SurfaceOptions)
   aerosol_files       colon-separated monthly aerosol deposition files (datm's presaero variables, e.g. the CMIP6
@@ -40,7 +48,7 @@ import math
 
 import numpy as np
 
-from . import shared
+from . import shared, trace
 from .insolation import Insolation, Orbit
 from .prescribed import AEROSOL_DEPOSITION, PrescribedMonthly
 from .surface import A2X_FIELDS, SurfaceOptions, compute_surface_exports, surface_inputs_from_coupler
@@ -51,7 +59,7 @@ NLAT, NLON = 180, 360
 ACE_DT = 21600
 SOLIN_OFFSET = 1800  # EAM's 6-hourly SOLIN is a mean of hourly radiation, half an hour late
 #: Fields the atmosphere reads from x2a.
-X2A_FIELDS = ("Sx_t", "Sf_lfrac", "Sf_ofrac", "Sf_ifrac")
+X2A_FIELDS = ("Sx_t", "So_t", "Sf_lfrac", "Sf_ofrac", "Sf_ifrac")
 #: Fields the atmosphere writes to a2x beyond the surface physics.
 A2X_EXTRA = ("Sa_co2diag", "Sa_co2prog")
 #: Window-mean flux channels (held over the window, never interpolated: interpolating them cost -42 W/m2).
@@ -112,8 +120,12 @@ class AceAtmosphere:
         self.replay = str(opts.get("replay", "") or "")
         self._replay_cache: dict = {}
         self.land_ts = str(opts.get("land_ts", "coupler"))
-        if self.land_ts not in ("coupler", "self"):
-            raise ValueError(f"land_ts must be coupler or self, not {self.land_ts!r}")
+        if self.land_ts not in ("coupler", "self", "fme"):
+            raise ValueError(f"land_ts must be coupler, self or fme, not {self.land_ts!r}")
+        self.fractions = str(opts.get("fractions", "training"))
+        if self.fractions not in ("training", "coupler"):
+            raise ValueError(f"fractions must be training or coupler, not {self.fractions!r}")
+        self.forcing_file = str(opts.get("forcing_file", "") or "")
         self.surface_options = SurfaceOptions(layer=str(opts.get("surface_layer", "near_surface")),
                                               reference_height=float(opts.get("reference_height", 10.0)),
                                               sw_partition=str(opts.get("sw_partition", "datm")))
@@ -126,7 +138,13 @@ class AceAtmosphere:
         self.state_hi = None  # ACE's prediction at the window end
         self.fluxes = None    # window means over the window
         self.recent_fluxes: dict[float, dict] = {}  # the last two windows' fluxes, by window start (for the ocean)
-        self.stepper_state = None
+        # fme's seeded rollout state, as its own inference seeds the atmosphere: a CPU generator, so the noise does not
+        # depend on the device or on what else draws from torch's global generator (the ocean emulator, for one).
+        from fme.core.random_state import RandomState
+        from fme.core.stepper_state import StepperState
+
+        self.stepper_state = StepperState(random_state=RandomState.from_seed(self.seed))
+        self._shape_window: tuple | None = None  # (window start, its mean insolation), for the shortwave shape
         self.n_steps = 0
         self.last_counts: dict = {}
         torch.manual_seed(self.seed)
@@ -136,6 +154,8 @@ class AceAtmosphere:
     def _load_stepper(self, path: str, use_ema: bool):
         import torch
         from fme.ace.stepper.single_module import StepperOverrideConfig, load_stepper
+
+        trace.install_from_environment()
 
         # No ocean: TS is prognostic, and the coupler's merged surface temperature replaces it each step.
         self.stepper = load_stepper(path, StepperOverrideConfig(ocean=None), use_ema_if_available=use_ema)
@@ -228,7 +248,7 @@ class AceAtmosphere:
             "fluxes": self.fluxes,
             "solin_toa": getattr(self, "solin_toa", None),
             "diagnostics": getattr(self, "diagnostics", None),
-            "stepper_state": self.stepper_state,
+            "stepper_state": None if self.stepper_state is None else self.stepper_state.to_state_dict(),
             "n_steps": self.n_steps,
             "rng_cpu": torch.get_rng_state(),
             "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
@@ -248,6 +268,13 @@ class AceAtmosphere:
         for key in ("time_seconds", "window_start", "state_lo", "state_hi", "fluxes", "diagnostics",
                     "stepper_state", "n_steps"):
             setattr(self, key, state[key])
+        if isinstance(self.stepper_state, dict):  # older restarts hold the object, or None (noise from the global RNG)
+            from fme.core.stepper_state import StepperState
+
+            # the generator's state must be on the CPU, wherever the file was mapped
+            self.stepper_state = StepperState.from_state_dict({k: v.cpu() for k, v in self.stepper_state.items()})
+            if self.stepper_state.corrector_state is not None:
+                self.stepper_state = self.stepper_state.to_device()
         torch.set_rng_state(state["rng_cpu"].cpu())
         if state["rng_cuda"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all([s.cpu() for s in state["rng_cuda"]])
@@ -259,21 +286,7 @@ class AceAtmosphere:
     def _replay_record(self, t: float) -> dict:
         """E3SM's record stamped at ``t`` (seconds): instantaneous state, and fluxes averaged over the 6 h ending
         there, renamed and scaled as fme's training config does."""
-        import xarray as xr
-
-        ymd, tod = NoLeapTime.ymd_tod(t)
-        year, month = ymd // 10000, ymd // 100 % 100  # a month's file runs from 00Z on the 1st to 18Z on the last day
-        key = (year, month)
-        if key not in self._replay_cache:
-            path = self.replay.replace("{year}", f"{year:04d}").replace("{month}", f"{month:02d}")
-            ds = xr.open_dataset(path, decode_times=True, use_cftime=True)
-            stamps = {NoLeapTime.seconds(*ymd_tod(datetime.datetime(x.year, x.month, x.day, x.hour, x.minute))): i
-                      for i, x in enumerate(ds.time.values)}
-            self._replay_cache = {key: (ds, stamps)}  # one month at a time
-        ds, stamps = self._replay_cache[key]
-        if t not in stamps:
-            raise ValueError(f"replay: no record at {ymd} {tod} in {year:04d}-{month:02d}")
-        rec = ds.isel(time=stamps[t])
+        rec = self._file_record(self.replay, t)
         names = set(self.prognostic_names) | set(FLUX_NAMES) | {"PRECT", "PRECST"}
         out = {}
         for n in names:
@@ -281,6 +294,24 @@ class AceAtmosphere:
                 m = self.REPLAY_RENAME.get(n, n)
                 out[m] = np.nan_to_num(rec[n].values.astype(np.float64)) * self.REPLAY_SCALE.get(m, 1.0)
         return out
+
+    def _file_record(self, pattern: str, t: float):
+        """The record stamped ``t`` (seconds) of the monthly files ``pattern`` names with {year} and {month}."""
+        import xarray as xr
+
+        ymd, tod = NoLeapTime.ymd_tod(t)
+        year, month = ymd // 10000, ymd // 100 % 100  # a month's file runs from 00Z on the 1st to 18Z on the last day
+        key = (year, month)
+        if key not in self._replay_cache:
+            path = pattern.replace("{year}", f"{year:04d}").replace("{month}", f"{month:02d}")
+            ds = xr.open_dataset(path, decode_times=True, use_cftime=True)
+            stamps = {NoLeapTime.seconds(*ymd_tod(datetime.datetime(x.year, x.month, x.day, x.hour, x.minute))): i
+                      for i, x in enumerate(ds.time.values)}
+            self._replay_cache = {key: (ds, stamps)}  # one month at a time
+        ds, stamps = self._replay_cache[key]
+        if t not in stamps:
+            raise ValueError(f"replay: no record at {ymd} {tod} in {year:04d}-{month:02d}")
+        return ds.isel(time=stamps[t])
 
     # ---------------------------------------------------------------- for an emulated ocean in this process
     def window_fluxes(self, t: float) -> dict | None:
@@ -300,6 +331,27 @@ class AceAtmosphere:
     def _grid(self, a) -> np.ndarray:
         return np.asarray(a, dtype=np.float64).reshape(NLAT, NLON)
 
+    def _training_fractions(self, coupled: dict, sst: np.ndarray) -> np.ndarray:
+        """Put ACE's own land/ocean split into ``coupled``, keeping the coupler's ice as a share of its ocean.
+
+        ACE learnt coasts from EAM's LANDFRAC, which reached this grid by way of ne30pg2; the coupler maps its ocean
+        mesh here directly, and the two differ by more than 0.1 in about 6000 coastal cells. Under an emulated ocean
+        everything off that ocean's mask is land, as fme's coupler has it. The few hundred coastal cells where the
+        coupler has no ocean at all take the emulated ocean's own ice and SST. Returns the SST so completed."""
+        ocean = shared.peek("ocn")
+        land = np.clip(np.asarray(self.ic["LANDFRAC"], dtype=np.float64), 0.0, 1.0)
+        water = coupled["OCNFRAC"] + coupled["ICEFRAC"]
+        wet = water > 1.0e-6
+        share = np.where(wet, coupled["ICEFRAC"] / np.where(wet, water, 1.0), 0.0)
+        if ocean is not None and hasattr(ocean, "ice_fraction"):
+            land = np.where(ocean.ocean_mask(), land, 1.0)
+            share = np.where(wet, share, np.clip(np.nan_to_num(ocean.ice_fraction()), 0.0, 1.0))
+            sst = np.where(wet, sst, ocean.o2x["So_t"])
+        coupled["LANDFRAC"] = land
+        coupled["ICEFRAC"] = share * (1.0 - land)
+        coupled["OCNFRAC"] = np.clip(1.0 - land - coupled["ICEFRAC"], 0.0, 1.0)
+        return sst
+
     def _open_window(self, t: float, inputs: dict):
         if self.window_start is None:
             if abs(t - self.start_seconds) > 1e-6:
@@ -315,10 +367,16 @@ class AceAtmosphere:
         if self.window_start is None and not np.any(self._grid(inputs["Sf_lfrac"]) + self._grid(inputs["Sf_ofrac"])):
             # The driver's init-time call: no fractions merged yet. Use the IC's.
             coupled = {k: self.ic[k] for k in COUPLED_INPUTS}
+        sst = self._grid(inputs["So_t"])
+        if self.fractions == "training":
+            sst = self._training_fractions(coupled, sst)
         if self.land_ts == "self":
             # break the feedback: the land is forced by ACE but ACE does not see the land's surface temperature
             lf = coupled["LANDFRAC"]
             coupled["TS"] = lf * state["TS"] + (1.0 - lf) * coupled["TS"]
+        elif self.land_ts == "fme":
+            of = np.where(sst > 100.0, coupled["OCNFRAC"], 0.0)
+            coupled["TS"] = of * sst + (1.0 - of) * state["TS"]
         state["TS"] = coupled["TS"]
         forcing_now = {"LANDFRAC": coupled["LANDFRAC"], "OCNFRAC": coupled["OCNFRAC"], "ICEFRAC": coupled["ICEFRAC"],
                        "PHIS": self.phis}
@@ -329,6 +387,12 @@ class AceAtmosphere:
                                                             offset_seconds=SOLIN_OFFSET)
         if "global_mean_co2" in self.input_names:
             forcing_next["global_mean_co2"] = np.full_like(self.phis, self.co2(t + ACE_DT))
+        if self.forcing_file:
+            now, after = self._file_record(self.forcing_file, t), self._file_record(self.forcing_file, t + ACE_DT)
+            forcing_next["SOLIN"] = after["SOLIN"].values.astype(np.float64)
+            if "global_mean_co2" in self.input_names:
+                forcing_now["global_mean_co2"] = np.full_like(self.phis, float(now["co2vmr"]))
+                forcing_next["global_mean_co2"] = np.full_like(self.phis, float(after["co2vmr"]))
         if self.replay:
             lo, out = self._replay_record(t), self._replay_record(t + ACE_DT)
             state = {n: lo[n] for n in state if n in lo} | {n: v for n, v in state.items() if n not in lo}
@@ -375,8 +439,10 @@ class AceAtmosphere:
         # ACE's flux windows are EAM's, half an hour late (as SOLIN): shape with that geometry, on the same midpoint
         # grid for the interval and the window, so the 12 interval factors average to exactly 1 over the window.
         solin_now = self.insolation.window_mean(ymd, tod, self.coupling_dt, substeps=8, offset_seconds=SOLIN_OFFSET)
-        solin_window = self.insolation.window_mean(wymd, wtod, ACE_DT, substeps=8 * self.calls_per_step,
-                                                   offset_seconds=SOLIN_OFFSET)
+        if self._shape_window is None or self._shape_window[0] != self.window_start:
+            self._shape_window = (self.window_start, self.insolation.window_mean(
+                wymd, wtod, ACE_DT, substeps=8 * self.calls_per_step, offset_seconds=SOLIN_OFFSET))
+        solin_window = self._shape_window[1]
         a2x, self.last_counts = compute_surface_exports(state, self.fluxes, solin_now, solin_window,
                                                         self.surface_options, toa_window=self.solin_toa)
         if "global_mean_co2" in self.input_names:

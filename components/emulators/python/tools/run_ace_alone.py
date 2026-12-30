@@ -49,7 +49,8 @@ for c in range(ncalls):
         lf, of, icf = (np.nan_to_num(r[k].values) for k in ("LANDFRAC", "OCNFRAC", "ICEFRAC"))
         own = model.ic["TS"] if model.state_hi is None else model.state_hi["TS"]
         ts = of * sst_at(t) + (1 - of) * own
-        x2a = {"Sx_t": ts.ravel(), "Sf_lfrac": lf.ravel(), "Sf_ofrac": of.ravel(), "Sf_ifrac": icf.ravel()}
+        x2a = {"Sx_t": ts.ravel(), "So_t": sst_at(t).ravel(),
+               "Sf_lfrac": lf.ravel(), "Sf_ofrac": of.ravel(), "Sf_ifrac": icf.ravel()}
     model.set_time(*NoLeapTime.ymd_tod(t))
     before = model.n_steps
     model.infer(x2a, {})

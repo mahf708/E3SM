@@ -122,29 +122,36 @@ def prescribed_skin_temperature(lat_deg: np.ndarray, ymd: int, tod: int) -> np.n
 def balanced_skin_temperature(a: dict, sw_absorbed, lwdn, lat_deg) -> np.ndarray:
     """Skin at which sw + lwdn + lwup(T) + sen(T) + lat(T) + C (T_freeze - T) = 0, capped at melting.
 
-    The residual falls as the skin warms. Newton steps safeguarded by bisection on [150 K, melting], to 1e-4 K.
+    The residual falls as the skin warms. Newton steps safeguarded by bisection on [150 K, melting], to 1e-4 K; a cell
+    leaves the iteration once it has converged (most do within a few steps, a handful need twenty).
     """
     conductance = 1.0 / (np.where(lat_deg > 0, THICKNESS_NORTH, THICKNESS_SOUTH) / K_ICE + NOMINAL_SNOW_DEPTH / K_SNOW)
 
-    def residual(ts):
-        f = atm_ice_fluxes(a, ts)
-        return sw_absorbed + lwdn + f["lwup"] + f["sen"] + f["lat"] + conductance * (TKFRZSW - ts)
+    down = sw_absorbed + lwdn
+
+    def residual(ts, k=slice(None)):
+        f = atm_ice_fluxes({n: v[k] for n, v in a.items()}, ts)
+        return down[k] + f["lwup"] + f["sen"] + f["lat"] + conductance[k] * (TKFRZSW - ts)
 
     lo = np.full_like(sw_absorbed, 150.0)
     hi = np.full_like(sw_absorbed, TMELT)
     r_hi, r_lo = residual(hi), residual(lo)
-    ts = np.clip(a["tbot"], lo + 1.0, hi - 1.0)
+    result = np.clip(a["tbot"], lo + 1.0, hi - 1.0)
+    k = np.flatnonzero((r_hi < 0) & (r_lo > 0))  # the rest are at a bound
+    ts, lo, hi = result[k], lo[k], hi[k]
     for _ in range(60):
-        r = residual(ts)
+        if not k.size:
+            break
+        r = residual(ts, k)
         lo = np.where(r > 0, ts, lo)
         hi = np.where(r > 0, hi, ts)
-        slope = (residual(ts + 1e-3) - r) / 1e-3
+        slope = (residual(ts + 1e-3, k) - r) / 1e-3
         nxt = np.where(slope < 0, ts - r / np.where(slope < 0, slope, -1.0), 0.5 * (lo + hi))
         nxt = np.where((nxt > lo) & (nxt < hi), nxt, 0.5 * (lo + hi))
-        done = (np.abs(nxt - ts) < 1e-4) | (hi - lo < 1e-4)
-        ts = nxt
-        if done.all():
-            break
+        going = (np.abs(nxt - ts) >= 1e-4) & (hi - lo >= 1e-4)
+        result[k] = nxt
+        k, ts, lo, hi = k[going], nxt[going], lo[going], hi[going]
+    ts = result
     ts = np.where(r_hi >= 0, TMELT, ts)  # melting: the excess goes into melt, which the ocean has
     return np.where(r_lo <= 0, 150.0, ts)
 
@@ -168,6 +175,8 @@ class SeaIce:
 
     def infer(self, inputs: dict, outputs: dict):
         ocean = self._ocean()
+        if self.time is not None and hasattr(ocean, "close_window"):
+            ocean.close_window(*self.time)
         frac = np.clip(np.nan_to_num(ocean.ice_fraction().ravel()), 0.0, 1.0)
         domain = ocean.ocean_mask().ravel()
         lat = ocean.latitudes().ravel()
